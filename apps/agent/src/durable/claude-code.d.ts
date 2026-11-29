@@ -7,3 +7,10 @@
 declare module "studio-pi-claude-code" {
   export function createClaudeCodeProvider(): unknown;
 }
+
+/** Its relay to the Messages API: pi.ts wraps each turn's request rewrite to keep the body within the cache breakpoint limit. */
+declare module "studio-pi-claude-code/turn-relay" {
+  export class TurnRelay {
+    beginTurn(onEvent?: (event: unknown) => void, transformRequest?: (body: Buffer) => Buffer, requestBetas?: string[]): void;
+  }
+}

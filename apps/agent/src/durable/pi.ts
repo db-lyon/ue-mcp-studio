@@ -31,6 +31,8 @@ import { renderTrace } from "@earendil-works/pi-telemetry/render";
 import { openNodeSqliteDatabase } from "@earendil-works/chord/sqlite/node";
 import { createSqliteTelemetry } from "@earendil-works/chord/telemetry-sqlite";
 import { createClaudeCodeProvider } from "studio-pi-claude-code";
+import { TurnRelay } from "studio-pi-claude-code/turn-relay";
+import { capCacheBreakpoints, capCacheBreakpointsInJson, MAX_CACHE_BREAKPOINTS } from "./cache-breakpoints.js";
 import type { AgentSpec, AgentStart, DurableInspection, EntryEvent, HistoryMessage, LedgerUsage, HarnessMessage, HarnessRequest, RouteSpec, ToolDef, TraceDetail, TraceFilter, TracePage, TraceSummary, UserContent } from "./protocol.js";
 
 type Telemetry = Awaited<ReturnType<typeof createSqliteTelemetry>>;
@@ -282,14 +284,54 @@ export function asChatGpt(streams: Streams): Streams {
   return { stream: wrap(streams.stream) as Streams["stream"], streamSimple: wrap(streams.streamSimple) as Streams["streamSimple"] };
 }
 
+/**
+ * A Messages route's request body within the cache breakpoint limit, after
+ * every onPayload hook has had it. The gateway adds a breakpoint of its own to
+ * the system prompt, so the body sent there keeps one fewer.
+ */
+export function withCacheCap(streams: Streams, spec: RouteSpec): Streams {
+  if (spec.api !== "anthropic-messages") return streams;
+  const max = spec.route === "studio" ? MAX_CACHE_BREAKPOINTS - 1 : MAX_CACHE_BREAKPOINTS;
+  const wrap = (fn: (...a: unknown[]) => unknown) => (model: unknown, context: unknown, opts?: unknown) => {
+    const options = (opts ?? {}) as Record<string, unknown>;
+    const inner = options.onPayload as ((payload: unknown, model: unknown) => unknown) | undefined;
+    return fn(model, context, {
+      ...options,
+      onPayload: async (payload: unknown, m: unknown) => {
+        const shaped = inner ? await inner(payload, m) : undefined;
+        return capCacheBreakpoints(shaped ?? payload, max);
+      },
+    });
+  };
+  return { stream: wrap(streams.stream) as Streams["stream"], streamSimple: wrap(streams.streamSimple) as Streams["streamSimple"] };
+}
+
 function apiFor(spec: RouteSpec): Streams {
   const api = spec.api === "anthropic-messages" ? anthropicMessagesApi()
     : spec.api === "openai-responses" ? openAIResponsesApi()
     : spec.api === "openai-completions" ? openAICompletionsApi()
     : googleGenerativeAIApi();
-  const streams = withHeaders(api as unknown as Streams, spec);
+  const streams = withCacheCap(withHeaders(api as unknown as Streams, spec), spec);
   return isChatGpt(spec) ? asChatGpt(streams) : streams;
 }
+
+/**
+ * The Claude sign-in's request is the one Claude Code sends, rewritten by
+ * pi-claude-code's relay on its way to the Messages API, out of reach of
+ * onPayload. Claude Code's breakpoints and the rewrite's together can come to
+ * five, which the API refuses, so every turn's rewrite is followed by the cap.
+ */
+export function capClaudeCodeRequests(relay: { prototype: { beginTurn: (...a: never[]) => void } } = TurnRelay as never): void {
+  const proto = relay.prototype as unknown as { beginTurn: (onEvent?: unknown, transform?: (body: Buffer) => Buffer, betas?: string[]) => void; studioCacheCap?: true };
+  if (proto.studioCacheCap) return;
+  if (typeof proto.beginTurn !== "function") throw new Error("pi-claude-code's TurnRelay has no beginTurn: update capClaudeCodeRequests for the new pin");
+  const begin = proto.beginTurn;
+  proto.beginTurn = function (this: unknown, onEvent, transform, betas) {
+    return begin.call(this, onEvent, (body: Buffer) => capCacheBreakpointsInJson(transform ? transform(body) : body), betas);
+  };
+  proto.studioCacheCap = true;
+}
+capClaudeCodeRequests();
 
 /**
  * The model catalog: one provider per route, each holding the models
