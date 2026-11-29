@@ -12,6 +12,7 @@ import { ResponsesProvider } from "./responses.js";
 import type { Effort } from "@ue-mcp-studio/shared";
 import { messagesUsage, type TokenUsage } from "./usage.js";
 import { fetchRetrying } from "./retry.js";
+import { capCacheBreakpoints, MAX_CACHE_BREAKPOINTS } from "./durable/cache-breakpoints.js";
 
 export type { TokenUsage } from "./usage.js";
 
@@ -85,9 +86,10 @@ const FALLBACK_MODELS = new Set(["claude-fable-5-1", "claude-opus-5-5", "claude-
 
 /**
  * The request body both providers send. The chosen effort, the conversation
- * prefix cached, and the refusal fallback on where the model has one.
+ * prefix cached, and the refusal fallback on where the model has one. `max` is
+ * the most cache breakpoints it may carry, the request-level one included.
  */
-export function requestBody(req: ModelRequest): Anthropic.Beta.MessageCreateParamsNonStreaming {
+export function requestBody(req: ModelRequest, max = MAX_CACHE_BREAKPOINTS): Anthropic.Beta.MessageCreateParamsNonStreaming {
   const body: Anthropic.Beta.MessageCreateParamsNonStreaming = {
     model: req.model,
     max_tokens: MAX_TOKENS,
@@ -101,7 +103,7 @@ export function requestBody(req: ModelRequest): Anthropic.Beta.MessageCreatePara
     body.betas = ["server-side-fallback-2026-07-01"];
     body.fallbacks = "default";
   }
-  return body;
+  return capCacheBreakpoints(body, max);
 }
 
 /** The messages without what another provider stored on its tool calls, which the Messages API refuses. */
@@ -181,7 +183,8 @@ export class GatewayProvider implements ModelProvider {
   ) {}
 
   async run(req: ModelRequest, onText: (text: string) => void, signal: AbortSignal): Promise<ModelTurn> {
-    const { betas, ...body } = requestBody(req);
+    // The gateway adds a cache breakpoint of its own to the system prompt.
+    const { betas, ...body } = requestBody(req, MAX_CACHE_BREAKPOINTS - 1);
     const res = await fetchRetrying(this.fetchImpl, `${this.gatewayUrl}/v1/messages`, {
       method: "POST",
       signal,
