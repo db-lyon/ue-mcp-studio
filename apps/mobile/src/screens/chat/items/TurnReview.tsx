@@ -19,7 +19,7 @@ import { AssetDiffView } from "./AssetDiff";
 import { AssetTile } from "../../../chat/AssetTile";
 import { DiffView } from "../../../chat/Diff";
 import { SessionIdContext } from "../../../chat/attachments";
-import { engineParts, engineText } from "../../../chat/breakable";
+import { engineParts } from "../../../chat/breakable";
 import { useDaemonImage } from "../../../chat/daemon-image";
 import { buttonText, small } from "../../../chat/styles";
 
@@ -357,7 +357,6 @@ function Item({ it, open, busy, acting, failed, opened, confirming, onToggle, on
           )}
         </View>
       </View>
-      {it.summary ? <T style={[font(t, "sans", 400, 12, 1.45), { marginTop: 6, color: it.diffError ? t.c.bad : t.c.text }]}>{engineText(it.summary)}</T> : null}
       {/* .small.mono on one element: .mono's 0.92em is of the body's size, not of .small's 12px. */}
       <T style={[font(t, "mono", 400, Math.round(t.base.size * 0.92 * 100) / 100, lh(t)), { marginTop: 2, color: t.c.dim }]}>{folders(it.path)}</T>
       {failed ? (

@@ -45,19 +45,19 @@ const card = (review = REVIEW) => render(<SessionIdContext.Provider value="s1"><
 const row = (path: string) => document.querySelector(`[data-path="${path}"]`) as HTMLElement;
 
 describe("the turn card", () => {
-  it("says a diff waits on the editor quietly, and a real diff failure in red", () => {
+  it("does not print the item's summary under its row, even when the diff failed", () => {
     const away = "The editor is not connected, so Unreal cannot load the versions to diff them.";
     card({
       ...REVIEW,
       items: [
         { ...REVIEW.items[1], diffError: away, summary: `Could not diff: ${away}` },
-        { ...REVIEW.items[2], diffError: "the package was saved by a newer engine version", summary: "Could not diff: the package was saved by a newer engine version" },
+        { ...REVIEW.items[2], summary: "8 differences: TG_PlayerStart > CollisionCapsule > Relative Location; and 6 more" },
       ],
     });
-    const quiet = row("Content/BP_Door.uasset").querySelector(".review-item-summary") as HTMLElement;
-    expect(quiet.classList.contains("dim")).toBe(true);
-    expect(quiet.classList.contains("bad")).toBe(false);
-    expect((row("Content/SM_Box.uasset").querySelector(".review-item-summary") as HTMLElement).classList.contains("bad")).toBe(true);
+    expect(screen.queryByText(/Could not diff/)).toBeNull();
+    expect(screen.queryByText(/8 differences/)).toBeNull();
+    expect(document.querySelector(".review-item-summary")).toBeNull();
+    expect(within(row("Content/BP_Door.uasset")).getByText("Modified")).toBeTruthy();
   });
 
   it("lists each change under its group, with Keep and Revert per item and Revert all", () => {
@@ -114,10 +114,8 @@ describe("the turn card", () => {
     expect(m.reviewRevert).toHaveBeenCalledWith("s1", "r1", ["Config/DefaultGame.ini"], true);
   });
 
-  it("gives every item its one-line summary, and opens Unreal's diff where the engine has one", async () => {
+  it("opens Unreal's diff where the engine has one", async () => {
     card();
-    expect(within(row("Content/BP_Door.uasset")).getByText("2 changes: Open Angle 0.0 to 90.0; Added Node Branch")).toBeTruthy();
-    expect(within(row("Config/DefaultGame.ini")).getByText("1 line added, 1 removed")).toBeTruthy();
     const ini = within(row("Config/DefaultGame.ini")).getByRole("button", { name: "Open in Unreal diff" }) as HTMLButtonElement;
     expect(ini.getAttribute("aria-disabled")).toBe("true");
     expect(ini.title).toMatch(/diff view opens assets only/);
