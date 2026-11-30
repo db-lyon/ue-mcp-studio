@@ -6,7 +6,7 @@ import type { EditorDialog } from "@ue-mcp-studio/shared";
 vi.mock("../api", () => ({ api: { answerDialog: vi.fn(async () => undefined) } }));
 import { api } from "../api";
 import { DialogBannerLine, DialogCards, DialogLine } from "./Dialogs";
-import { clock, decider, outcomeLine, readyIn, statusLine } from "@ue-mcp-studio/client-core";
+import { chatDialogs, clock, decider, outcomeLine, readyIn, statusLine } from "@ue-mcp-studio/client-core";
 import { Entry } from "./Transcript";
 import { DialogPolicyField } from "../views/settings/ApprovalsSection";
 
@@ -231,6 +231,17 @@ describe("a dialog in the transcript and the banner", () => {
     const rows = [...line.querySelectorAll(".dialog-steps li")].map((li) => li.lastElementChild?.textContent);
     expect(rows).toEqual(["Opened", "Decision: Don't Save (agent)", "Pressed: Don't Save (agent)"]);
     expect(screen.getAllByText("Pressed: Don't Save (agent)")).toHaveLength(1);
+  });
+
+  it("gives every dialog the banner names a card in the open chat, including one no session owns", () => {
+    const unowned: EditorDialog = { ...base, id: "d2", sessionId: null, toolUseId: null, call: null, mode: "auto", asking: null };
+    const other: EditorDialog = { ...base, id: "d3", sessionId: "s2" };
+    const native: EditorDialog = { ...base, id: "d4", native: { hwnd: "0x1", pid: 1, kind: "message", summary: "A box" } };
+    expect(chatDialogs([base, unowned, other, native], "s1").map((d) => d.id)).toEqual(["d1", "d2"]);
+    render(<DialogCards dialogs={chatDialogs([unowned], "s1")} now={T0} />);
+    expect(screen.getByRole("status").textContent).toBe("Agent deciding");
+    fireEvent.click(button("Save Selected"));
+    expect(api.answerDialog).toHaveBeenCalled();
   });
 
   it("puts the dialog in the banner, so a stalled turn is never silent", () => {

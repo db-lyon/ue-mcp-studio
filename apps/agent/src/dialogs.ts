@@ -213,7 +213,16 @@ export class DialogBroker {
       get dataDir() { return host.dataDir; },
       callAction,
       editors: () => host.editors(),
-      editorOperation: (op) => host.editorOperation(op),
+      // In flight like any call, so a dialog the stop raises (Save Content) is this session's card, not a banner nobody owns.
+      editorOperation: async (op) => {
+        const id = this.nextCall++;
+        this.inflight.set(id, { sessionId, category: "editor_restart", action: op, startedAt: this.now() });
+        try {
+          return await host.editorOperation(op);
+        } finally {
+          this.inflight.delete(id);
+        }
+      },
       events: host.events,
       setBusy: (busy) => host.setBusy(busy),
       log: host.log,
@@ -562,8 +571,9 @@ export class DialogBroker {
     if (!s) return;
     l.view.sessionId = sessionId;
     l.view.call = `${category}.${action}`;
-    const call = [...s.transcript].reverse().find((t) => t.kind === "tool" && t.call.outcome === "pending" && t.call.name === "ue_mcp"
-      && (t.call.input as { category?: unknown }).category === category && (t.call.input as { method?: unknown }).method === action);
+    const call = [...s.transcript].reverse().find((t) => t.kind === "tool" && t.call.outcome === "pending" && (category === "editor_restart"
+      ? t.call.name === "editor_restart" && (t.call.input as { operation?: unknown }).operation === action
+      : t.call.name === "ue_mcp" && (t.call.input as { category?: unknown }).category === category && (t.call.input as { method?: unknown }).method === action));
     if (call?.kind === "tool") {
       l.view.toolUseId = call.call.id;
       l.view.parent = call.parent ?? null;
