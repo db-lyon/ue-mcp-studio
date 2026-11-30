@@ -51,6 +51,13 @@ describe("TurnReviewCard on a phone", () => {
     expect(within(row(DOOR)).getByRole("button", { name: "Revert" })).toBeTruthy();
   });
 
+  it("does not print the item's summary under its row", () => {
+    card(withItem(DOOR, { summary: "8 differences: TG_PlayerStart > CollisionCapsule > Relative Location; and 6 more" }));
+    expect(screen.queryByText(/8 differences/)).toBeNull();
+    expect(within(row(INI)).queryByText("1 difference")).toBeNull();
+    expect(within(row(DOOR)).getByText("Modified")).toBeTruthy();
+  });
+
   it("has no Revert all once every file is reverted", () => {
     card({ ...REVIEW, items: REVIEW.items.map((i) => ({ ...i, state: "reverted" as const })) });
     expect(screen.queryByRole("button", { name: "Revert all" })).toBeNull();

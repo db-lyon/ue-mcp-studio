@@ -1531,8 +1531,6 @@ button.chip.editor-chip { height: auto; cursor: pointer; background: transparent
 /* The name column takes at most half the tile, so a long value is not squeezed into a sliver beside it. */
 .asset-tile-facts { grid-template-columns: fit-content(45%) minmax(0, 1fr); }
 .asset-tile-note { overflow-wrap: break-word; }
-.review-item-summary { color: var(--text); overflow-wrap: break-word; }
-.review-item-summary.bad { color: var(--bad); }
 .asset-diff .review-pictures { flex-wrap: nowrap; }
 .asset-diff .review-pictures figure, .asset-diff .review-pictures .review-picture-side { flex: 1 1 0; min-width: 0; max-width: 220px; }
 .asset-diff .review-pictures .review-picture-side { justify-content: space-between; }
@@ -2328,7 +2326,7 @@ button.review-revert-all:disabled, .review-items button.review-native:disabled, 
 .review-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .review-item {
   display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto auto; align-items: center; column-gap: 8px; min-width: 0;
-  grid-template-areas: "name tags native actions" "summary summary summary summary" "path path path path" "opened opened opened opened" "failed failed failed failed" "conflict conflict conflict conflict" "diff diff diff diff";
+  grid-template-areas: "name tags native actions" "path path path path" "opened opened opened opened" "failed failed failed failed" "conflict conflict conflict conflict" "diff diff diff diff";
   border-left: 2px solid var(--line-strong); padding: 3px 0 5px 12px;
 }
 .review-item > .review-item-name { grid-area: name; }
@@ -2336,7 +2334,6 @@ button.review-revert-all:disabled, .review-items button.review-native:disabled, 
 .review-item-tags .pill { white-space: nowrap; }
 .review-item > .review-native { grid-area: native; }
 .review-item > .review-actions { grid-area: actions; display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; white-space: nowrap; }
-.review-item > .review-item-summary { grid-area: summary; margin-top: 2px; }
 .review-item > .review-item-path { grid-area: path; margin-top: 2px; min-width: 0; }
 .review-item > .review-opened { grid-area: opened; margin-top: 4px; }
 .review-item > .review-failed { grid-area: failed; margin-top: 6px; }
@@ -2377,7 +2374,6 @@ button.review-item-name:hover:not(:disabled) { background: none; border: 0; colo
   /* Shown for the opened file only, and only where Unreal can open it: a phone has no tooltip to say
      why not, and the opened diff says so instead. */
   .review-item:not(.open) > .review-native, .review-item > .review-native:disabled, .review-item > .review-native.is-waiting { display: none; }
-  .review-item > .review-item-summary { margin-top: 6px; line-height: 1.45; }
 }
 
 /* A finger: the name and Open in Unreal diff are 44 pixels tall. Keep and Revert are drawn 32 pixels
