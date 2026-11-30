@@ -70,8 +70,7 @@ describe("the changes as a folder tree", () => {
     expect(content.folders.map((f) => [f.name, f.count])).toEqual([["Maps", 1], ["Props/Door", 2]]);
     expect(tree.files.map((f) => f.path)).toEqual(["README.md"]);
     expect(folderPaths(tree)).toEqual(["Config", "Content", "Content/Maps", "Content/Props/Door"]);
-    expect(treeRows(tree, new Set()).map((r) => r.kind === "folder" ? r.name : r.change.path)).toEqual(["Config", "Content", "README.md"]);
-    const rows = treeRows(tree, new Set(["Config", "Content", "Content/Props/Door"]));
+    const rows = treeRows(tree, new Set(["Content/Maps"]));
     expect(rows.map((r) => (r.kind === "folder" ? `${"  ".repeat(r.depth)}${r.name}/ ${r.count}` : `${"  ".repeat(r.depth)}${r.change.path}`))).toEqual([
       "Config/ 1",
       "  Config/DefaultEngine.ini",
@@ -95,20 +94,13 @@ describe("the changes as a folder tree", () => {
     expect(screen.queryByRole("button", { name: "Collapse all" })).toBeNull();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Tree" })));
     expect(readView()).toBe("tree");
-    for (const f of ["Config", "Content"]) expect(screen.getByTitle(f).getAttribute("aria-expanded")).toBe("false");
-    expect(document.querySelectorAll(".change-folder[aria-expanded='true']")).toHaveLength(0);
-    expect(screen.queryByTitle("Config/DefaultEngine.ini")).toBeNull();
-    expect(screen.queryByTitle("Content/Maps")).toBeNull();
-    expect(screen.getByTitle("README.md")).toBeTruthy();
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Expand all" })));
     expect(screen.getByTitle("Content/Props/Door").getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByTitle("Content/Props/Door/C_Hinge.uasset")).toBeTruthy();
     await act(async () => fireEvent.click(screen.getByTitle("Content/Props/Door")));
     expect(screen.queryByTitle("Content/Props/Door/C_Hinge.uasset")).toBeNull();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Collapse all" })));
     expect(screen.queryByTitle("Config/DefaultEngine.ini")).toBeNull();
-    await act(async () => fireEvent.click(screen.getByTitle("Config")));
-    expect(screen.getByTitle("Config/DefaultEngine.ini")).toBeTruthy();
+    expect(screen.getByTitle("README.md")).toBeTruthy();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Expand all" })));
     expect(screen.getByTitle("Content/Props/Door/C_Hinge.uasset")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));

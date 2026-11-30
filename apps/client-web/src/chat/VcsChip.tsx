@@ -70,7 +70,7 @@ export function ChangesPanel({ vcs, onClose }: { vcs: VcsStatus; onClose: () => 
   const [picked, setPicked] = useState<string | null>(null);
   const [diff, setDiff] = useState<{ diff: string | null; reason?: string } | null>(null);
   const [view, setView] = useState<ChangesView>(readView);
-  const [opened, setOpened] = useState<Set<string>>(() => new Set());
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const tree = useMemo(() => buildTree(changes ?? []), [changes]);
   const folders = useMemo(() => folderPaths(tree), [tree]);
   const pickView = (v: ChangesView) => {
@@ -78,7 +78,7 @@ export function ChangesPanel({ vcs, onClose }: { vcs: VcsStatus; onClose: () => 
     writeView(v);
   };
   const toggle = (p: string) =>
-    setOpened((cur) => {
+    setCollapsed((cur) => {
       const next = new Set(cur);
       if (next.has(p)) next.delete(p);
       else next.add(p);
@@ -141,8 +141,8 @@ export function ChangesPanel({ vcs, onClose }: { vcs: VcsStatus; onClose: () => 
             </div>
             {view === "tree" && folders.length > 0 && (
               <>
-                <button className="ghost small-button" onClick={() => setOpened(new Set(folders))}>Expand all</button>
-                <button className="ghost small-button" onClick={() => setOpened(new Set())}>Collapse all</button>
+                <button className="ghost small-button" onClick={() => setCollapsed(new Set())}>Expand all</button>
+                <button className="ghost small-button" onClick={() => setCollapsed(new Set(folders))}>Collapse all</button>
               </>
             )}
           </div>
@@ -161,11 +161,11 @@ export function ChangesPanel({ vcs, onClose }: { vcs: VcsStatus; onClose: () => 
                       </button>
                     </li>
                   ))
-                : treeRows(tree, opened).map((r) =>
+                : treeRows(tree, collapsed).map((r) =>
                     r.kind === "folder" ? (
                       <li key={`d:${r.path}`}>
-                        <button className="change-row change-folder" style={{ paddingLeft: 8 + r.depth * 14 }} aria-expanded={opened.has(r.path)} onClick={() => toggle(r.path)} title={r.path}>
-                          <span className="change-chevron" aria-hidden="true">{!opened.has(r.path) ? "▸" : "▾"}</span>
+                        <button className="change-row change-folder" style={{ paddingLeft: 8 + r.depth * 14 }} aria-expanded={!collapsed.has(r.path)} onClick={() => toggle(r.path)} title={r.path}>
+                          <span className="change-chevron" aria-hidden="true">{collapsed.has(r.path) ? "▸" : "▾"}</span>
                           <span className="change-name">{r.name}</span>
                           <span className="change-count dim">{r.count}</span>
                         </button>

@@ -61,16 +61,13 @@ describe("ChangesSheet", () => {
     expect(store.get(VIEW_KEY)).toBe("tree");
     expect(screen.getByLabelText("Content/Props")).toBeTruthy();
     expect(screen.getByText("2")).toBeTruthy();
-    expect(document.querySelectorAll("[aria-expanded='true']")).toHaveLength(0);
-    expect(screen.queryByText("Lamp.uasset")).toBeNull();
-    expect(screen.queryByText("Door.cpp")).toBeNull();
-    fireEvent.click(screen.getByText("Expand all"));
-    expect(screen.getByText("Lamp.uasset")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Content/Props"));
     expect(screen.queryByText("Lamp.uasset")).toBeNull();
     expect(screen.getByText("Door.cpp")).toBeTruthy();
     fireEvent.click(screen.getByText("Collapse all"));
     expect(screen.queryByText("Door.cpp")).toBeNull();
+    fireEvent.click(screen.getByText("Expand all"));
+    expect(screen.getByText("Lamp.uasset")).toBeTruthy();
     fireEvent.click(screen.getByText("List"));
     expect(store.get(VIEW_KEY)).toBe("list");
   });
