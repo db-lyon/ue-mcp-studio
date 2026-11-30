@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import { diffTree, diffValue, inlineChange, inlineFits, pathLevels, sectionRow, treeLines, type DiffTreeRow } from "../src/diff-tree.js";
 import type { AssetDiff, AssetDiffSection } from "../src/review.js";
 
-/** Each line as "depth|glyph tone|label|before|after", to compare a tree at a glance. */
-const lines = (roots: DiffTreeRow[], toggled = new Set<string>()) =>
-  treeLines(roots, toggled).map(({ row, depth }) => [depth, row.tone ?? "", row.label.join(" > "), row.before?.text ?? (row.beforeNone ? "none" : ""), row.after?.text ?? (row.afterNone ? "none" : "")].join("|"));
+/** The id of every row with children: the set a reader has when they have opened the whole tree. */
+const everyParent = (roots: DiffTreeRow[]): string[] => roots.flatMap((r) => (r.children.length ? [r.id, ...everyParent(r.children)] : []));
+
+/** Each line as "depth|glyph tone|label|before|after", to compare a tree at a glance. Every node open unless `opened` says which. */
+const lines = (roots: DiffTreeRow[], opened: Set<string> = new Set(everyParent(roots))) =>
+  treeLines(roots, opened).map(({ row, depth }) => [depth, row.tone ?? "", row.label.join(" > "), row.before?.text ?? (row.beforeNone ? "none" : ""), row.after?.text ?? (row.afterNone ? "none" : "")].join("|"));
 
 const section = (s: Partial<AssetDiffSection>): AssetDiffSection => ({ category: "Details", kind: "properties", engineSource: "X", entries: [], ...s });
 
@@ -85,13 +88,15 @@ describe("the diff tree", () => {
       { path: "Lighting Guid", diffType: "PropertyValueChanged", displayString: "", before: "A1", after: "B2", hidden: true },
     ] }));
     expect(lines([s])).toEqual(["0||Details||", "1|mod|Two Sided|False|True", "1||Not in the details panel||", "2|mod|Lighting Guid|A1|B2"]);
-    expect(lines([s], new Set(["s:Details/hidden"]))).not.toContain("2|mod|Lighting Guid|A1|B2");
+    expect(lines([s], new Set(["s:Details"]))).not.toContain("2|mod|Lighting Guid|A1|B2");
     expect(s.count).toBe(1);
   });
 
-  it("closes a group when it is toggled", () => {
+  it("starts every node closed, and a toggled node opens and stays open", () => {
     const s = sectionRow(section({ entries: [{ group: "A", path: "X", diffType: "PropertyValueChanged", displayString: "", before: "1", after: "2" }, { group: "A", path: "Y", diffType: "PropertyValueChanged", displayString: "", before: "1", after: "2" }] }));
-    expect(lines([s], new Set(["s:Details/g:A"]))).toEqual(["0||Details||", "1||A||"]);
+    expect(lines([s], new Set())).toEqual(["0||Details||"]);
+    expect(lines([s], new Set(["s:Details"]))).toEqual(["0||Details||", "1||A||"]);
+    expect(lines([s], new Set(["s:Details", "s:Details/g:A"])).length).toBe(4);
   });
 
   it("adds the facts that differ and no record shows, and a one-version asset's facts closed beside its tile", () => {

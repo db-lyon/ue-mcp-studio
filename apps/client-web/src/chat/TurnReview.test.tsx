@@ -193,8 +193,17 @@ describe("the turn card", () => {
 });
 
 describe("the diff view", () => {
+  /** Opens every node of the property tree by hand, level by level: the tree starts fully collapsed. */
+  const openAll = () => {
+    for (let pass = 0; pass < 20; pass++) {
+      const shut = [...document.querySelectorAll<HTMLElement>(".dt-toggle[aria-expanded='false']")];
+      if (!shut.length) return;
+      for (const t of shut) fireEvent.click(t);
+    }
+  };
   const diffOf = async (item: TurnReview["items"][number]) => {
     await act(async () => void render(<ItemDiff sessionId="s1" reviewId="r1" item={item} />));
+    openAll();
   };
 
   /** The tree grid's row whose name reads `label`, levels joined by " \u203a ". */
@@ -327,6 +336,26 @@ describe("the diff view", () => {
     const name = document.querySelector(".review-item-name")!;
     expect(name.textContent).toBe("BP_PlayerCharacterMovementComponent.uasset");
     expect(name.querySelectorAll("wbr").length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("starts the property tree fully collapsed, and a node the reader opens stays open", async () => {
+    m.reviewDiff.mockResolvedValue({ change: { path: "Content/BP_Door.uasset", status: "modified", kind: "package", assetDiff: material } });
+    await act(async () => void render(<ItemDiff sessionId="s1" reviewId="r1" item={REVIEW.items[1]} />));
+    // Every node starts shut: only the roots show.
+    const parents = () => [...document.querySelectorAll<HTMLElement>(".dt-toggle")];
+    expect(parents().length).toBeGreaterThan(0);
+    expect(parents().every((t) => t.getAttribute("aria-expanded") === "false")).toBe(true);
+    expect(labels()).not.toContain("Two Sided");
+    const root = parents()[0];
+    fireEvent.click(root);
+    expect(parents()[0].getAttribute("aria-expanded")).toBe("true");
+    const shown = labels().length;
+    expect(shown).toBeGreaterThan(1);
+    // Opening a node inside it does not close the one opened first.
+    const inner = parents().find((t) => t.getAttribute("aria-expanded") === "false");
+    if (inner) fireEvent.click(inner);
+    expect(parents()[0].getAttribute("aria-expanded")).toBe("true");
+    expect(labels().length).toBeGreaterThanOrEqual(shown);
   });
 
   /** The material with a picture of both versions. */

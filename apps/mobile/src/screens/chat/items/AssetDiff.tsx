@@ -284,8 +284,8 @@ function Glyph({ row }: { row: DiffTreeRow }) {
 
 /**
  * The diff as one tree: sections, then the object, node or actor, then the
- * property path, each level open to start (differences the details panel does
- * not show start closed) and closed with its triangle. A phone has no room for
+ * property path, every level closed to start and opened with its triangle,
+ * and staying open while the card is mounted. A phone has no room for
  * columns, so the values go under the name, "False → True" (the web's narrow
  * tier, whatever `tier` says): a short row on the name's line, two long values
  * a line each.

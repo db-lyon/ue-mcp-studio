@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * The asset diff's tree grid laid out at every card width from 320 to 1280
  * pixels (db-lyon/ue-mcp-studio#112): every cell inside the card, Before and
@@ -9,7 +10,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { renderToStaticMarkup } from "react-dom/server";
+import { fireEvent, render } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AssetDiff } from "@ue-mcp-studio/shared";
 import { AssetDiffView } from "./AssetDiff";
@@ -70,7 +71,16 @@ const DIFF: AssetDiff = {
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const css = fs.readFileSync(path.join(here, "..", "styles.css"), "utf-8").replace(/@import[^;]+;/g, "");
-const markup = renderToStaticMarkup(<AssetDiffView diff={DIFF} name="BP_BrokenBridge.uasset" status="modified" />);
+/** The card with every node of its property tree opened by hand, since the tree starts fully collapsed and the layout test measures every row. */
+const markup = (() => {
+  const { container } = render(<AssetDiffView diff={DIFF} name="BP_BrokenBridge.uasset" status="modified" />);
+  for (let pass = 0; pass < 20; pass++) {
+    const shut = [...container.querySelectorAll<HTMLElement>(".dt-toggle[aria-expanded='false']")];
+    if (!shut.length) break;
+    for (const t of shut) fireEvent.click(t);
+  }
+  return container.innerHTML;
+})();
 
 const BROWSERS = [
   "C:/Program Files/Google/Chrome/Application/chrome.exe",

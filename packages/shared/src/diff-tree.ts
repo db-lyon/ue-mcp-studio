@@ -517,8 +517,8 @@ export interface DiffTreeLine {
   open: boolean;
 }
 
-/** Whether a row is open: as it starts (open, unless it starts closed), unless the reader toggled it. */
-export const isOpen = (row: DiffTreeRow, toggled: ReadonlySet<string>): boolean => (row.closed ? toggled.has(row.id) : !toggled.has(row.id));
+/** Whether a row is open: every row starts closed, and the reader's toggles open it. */
+export const isOpen = (row: DiffTreeRow, toggled: ReadonlySet<string>): boolean => toggled.has(row.id);
 
 /** The lines the grid shows: every row whose parents are all open, in order. */
 export function treeLines(roots: DiffTreeRow[], toggled: ReadonlySet<string>, depth = 0): DiffTreeLine[] {
