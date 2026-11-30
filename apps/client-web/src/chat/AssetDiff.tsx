@@ -164,9 +164,8 @@ const Glyph = ({ row }: { row: DiffTreeRow }) => (row.tone
 
 /**
  * The diff as one tree grid: Property, Before, After. Sections, then the
- * object, node or actor, then the property path, each level open to start
- * (differences the details panel does not show start closed) and closed with
- * its triangle. On a narrow card the values go under the name, "False → True".
+ * object, node or actor, then the property path, every level closed to start
+ * and opened with its triangle, and staying open while the card is mounted. On a narrow card the values go under the name, "False → True".
  */
 export function DiffTreeGrid({ roots, name, tier, width }: { roots: DiffTreeRow[]; name: string; tier: CompareTier; width: number }) {
   const stacked = tier === "narrow" || tier === "tiny";

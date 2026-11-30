@@ -26,6 +26,16 @@ const reads = (want: string | RegExp) => (_: string, el: Element | null): boolea
   const hit = (e: Element) => (typeof want === "string" ? text(e) === want : want.test(text(e)));
   return !!el && hit(el) && ![...el.children].some(hit);
 };
+/** The property tree's nodes. A value cell also reports aria-expanded; it is not a node. */
+const treeNodes = () => [...document.querySelectorAll("[aria-expanded]")].filter((e) => !(e.getAttribute("data-testid") ?? "").startsWith("value-"));
+/** Opens every node by hand, level by level: the tree starts fully collapsed. */
+const openAll = () => {
+  for (let pass = 0; pass < 20; pass++) {
+    const shut = treeNodes().filter((e) => e.getAttribute("aria-expanded") === "false");
+    if (!shut.length) return;
+    for (const e of shut) fireEvent.click(e);
+  }
+};
 const now = Date.parse(at);
 
 /** A change the web client's review fixtures answer for one path. */
@@ -277,8 +287,26 @@ describe("CompactionMarker: its kinds", () => {
 });
 
 describe("AssetDiffView: only what changed", () => {
-  const view = (path: string, status: "added" | "modified" | "deleted" = "modified") =>
+  const view = (path: string, status: "added" | "modified" | "deleted" = "modified", open = true) => {
     renderInProject(<AssetDiffView diff={change(path).assetDiff!} name={path.split("/").pop()!} status={status} />);
+    if (open) openAll();
+  };
+
+  it("starts the property tree fully collapsed, and a node the reader opens stays open", () => {
+    view("Content/UI/HUD/WBP_GameHUD.uasset", "modified", false);
+    expect(treeNodes().length).toBeGreaterThan(0);
+    expect(treeNodes().every((e) => e.getAttribute("aria-expanded") === "false")).toBe(true);
+    expect(screen.queryByText(reads("Widget WardMeter › Hide when Full"))).toBeNull();
+    const first = treeNodes()[0];
+    fireEvent.click(first);
+    expect(treeNodes()[0].getAttribute("aria-expanded")).toBe("true");
+    const open = treeNodes().filter((e) => e.getAttribute("aria-expanded") === "true").length;
+    // Opening a node below it leaves the first open.
+    const inner = treeNodes().find((e) => e.getAttribute("aria-expanded") === "false");
+    if (inner) fireEvent.click(inner);
+    expect(treeNodes()[0].getAttribute("aria-expanded")).toBe("true");
+    expect(treeNodes().filter((e) => e.getAttribute("aria-expanded") === "true").length).toBeGreaterThanOrEqual(open);
+  });
 
   it("a widget property: one tree row named by its widget and details-panel label, the values under it; no badge, no Before and After blocks", () => {
     view("Content/UI/HUD/WBP_GameHUD.uasset");
@@ -349,7 +377,10 @@ describe("AssetDiffView: only what changed", () => {
 describe("DiffTreeGrid: a row on a phone", () => {
   const leaf = (id: string, label: string, sides: Partial<DiffTreeRow>, tone: DiffTreeRow["tone"] = "mod"): DiffTreeRow => ({ id, label: [label], tone, children: [], count: 1, ...sides });
   const group = (children: DiffTreeRow[]): DiffTreeRow => ({ id: "s:Details", label: ["Details"], tone: null, section: true, children, count: children.length });
-  const grid = (rows: DiffTreeRow[], width = 340) => renderInProject(<DiffTreeGrid roots={[group(rows)]} name="DA_Waves" width={width} />);
+  const grid = (rows: DiffTreeRow[], width = 340) => {
+    renderInProject(<DiffTreeGrid roots={[group(rows)]} name="DA_Waves" width={width} />);
+    openAll();
+  };
   const style = (el: Element) => getComputedStyle(el);
 
   it("a short change sits on its name's line; a longer one goes under the name; two long values take a line each", () => {
