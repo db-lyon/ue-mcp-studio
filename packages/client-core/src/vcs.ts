@@ -70,12 +70,12 @@ export function folderPaths(f: ChangeFolder): string[] {
 
 export type TreeRow = { kind: "folder"; name: string; path: string; count: number; depth: number } | { kind: "file"; change: VcsChange; depth: number };
 
-/** The rows a tree shows: a folder shows what is under it only once opened, so an empty set is a fully collapsed tree. */
-export function treeRows(f: ChangeFolder, opened: Set<string>, depth = 0): TreeRow[] {
+/** The rows a tree shows: a collapsed folder hides what is under it. */
+export function treeRows(f: ChangeFolder, collapsed: Set<string>, depth = 0): TreeRow[] {
   const rows: TreeRow[] = [];
   for (const c of f.folders) {
     rows.push({ kind: "folder", name: c.name, path: c.path, count: c.count, depth });
-    if (opened.has(c.path)) rows.push(...treeRows(c, opened, depth + 1));
+    if (!collapsed.has(c.path)) rows.push(...treeRows(c, collapsed, depth + 1));
   }
   for (const file of f.files) rows.push({ kind: "file", change: file, depth });
   return rows;

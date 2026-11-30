@@ -36,7 +36,7 @@ export function ChangesSheet({ vcs, onClose }: { vcs: VcsStatus; onClose: () => 
   useBack(() => (picked !== null ? setPicked(null) : onClose()), { overlay: true });
   const [diff, setDiff] = useState<{ diff: string | null; reason?: string } | null>(null);
   const [view, setView] = useState<ChangesView>("list");
-  const [opened, setOpened] = useState<Set<string>>(() => new Set());
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const tree = useMemo(() => buildTree(changes ?? []), [changes]);
   const folders = useMemo(() => folderPaths(tree), [tree]);
 
@@ -48,7 +48,7 @@ export function ChangesSheet({ vcs, onClose }: { vcs: VcsStatus; onClose: () => 
     void SecureStore.setItemAsync(VIEW_KEY, v).catch(() => undefined);
   };
   const toggle = (p: string) =>
-    setOpened((cur) => {
+    setCollapsed((cur) => {
       const next = new Set(cur);
       if (next.has(p)) next.delete(p);
       else next.add(p);
@@ -130,10 +130,10 @@ export function ChangesSheet({ vcs, onClose }: { vcs: VcsStatus; onClose: () => 
               </View>
               {view === "tree" && folders.length > 0 ? (
                 <>
-                  <Button variant="ghost" size="small" label="Expand all" onPress={() => setOpened(new Set(folders))}>
+                  <Button variant="ghost" size="small" label="Expand all" onPress={() => setCollapsed(new Set())}>
                     <Text style={s.toolText}>Expand all</Text>
                   </Button>
-                  <Button variant="ghost" size="small" label="Collapse all" onPress={() => setOpened(new Set())}>
+                  <Button variant="ghost" size="small" label="Collapse all" onPress={() => setCollapsed(new Set(folders))}>
                     <Text style={s.toolText}>Collapse all</Text>
                   </Button>
                 </>
@@ -168,18 +168,18 @@ export function ChangesSheet({ vcs, onClose }: { vcs: VcsStatus; onClose: () => 
                         </Text>
                       </Pressable>
                     ))
-                  : treeRows(tree, opened).map((r) =>
+                  : treeRows(tree, collapsed).map((r) =>
                       r.kind === "folder" ? (
                         <Pressable
                           key={`d:${r.path}`}
                           accessibilityRole="button"
                           accessibilityLabel={r.path}
-                          accessibilityState={{ expanded: opened.has(r.path) }}
-                          aria-expanded={opened.has(r.path)}
+                          accessibilityState={{ expanded: !collapsed.has(r.path) }}
+                          aria-expanded={!collapsed.has(r.path)}
                           onPress={() => toggle(r.path)}
                           style={[s.row, { paddingLeft: 8 + r.depth * 14 }]}
                         >
-                          <Text style={[s.rowText, s.status, s.chevron]}>{!opened.has(r.path) ? "▸" : "▾"}</Text>
+                          <Text style={[s.rowText, s.status, s.chevron]}>{collapsed.has(r.path) ? "▸" : "▾"}</Text>
                           <Text style={[s.rowText, s.shrink, { color: t.c.muted }]} numberOfLines={1}>
                             {r.name}
                           </Text>
