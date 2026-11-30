@@ -953,6 +953,15 @@ button.small-button { padding: 0 4px; height: auto; font-size: inherit; }
 .plugin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .plugin-row:last-child { border-bottom: 0; }
 .plugin-problems { flex-basis: 100%; }
+.plugin-row-icon.busy { color: var(--accent); border-color: var(--accent-line); }
+.plugin-row-icon.busy svg { animation: plugin-busy 1s linear infinite; }
+@keyframes plugin-busy { to { transform: rotate(360deg); } }
+.plugin-view { display: flex; flex-direction: column; gap: 10px; }
+.plugin-view-frame { display: block; width: 100%; border: 0; background: transparent; }
+.plugin-view-frame.bordered { border: 1px solid var(--line); border-radius: var(--radius); }
+.plugin-view-link { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.plugin-view-link > span:first-child { flex: 1 1 240px; min-width: 0; }
+.plugin-view-url { overflow-wrap: anywhere; }
 .plugin-search { width: 240px; }
 .plugin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; margin-top: 10px; }
 .plugin-card { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
