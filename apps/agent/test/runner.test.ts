@@ -695,6 +695,63 @@ describe("the editor gone with nothing bringing it back (#1384)", () => {
     expect(host.calls.map((c) => `${c.category}.${c.action}`)).toEqual(["feedback.submit"]);
   });
 
+  it("a turn paused on a call the rebuild cut off ends with the build errors when the build fails", async () => {
+    const busy = busyOn();
+    const unobserve = host.events.subscribe((e) => busy.observe(e));
+    const errors = "Build failed with exit code 6. First errors: ValePlayerController.h(568): Error: BlueprintReadWrite should not be used on private members";
+    // Another session's rebuild stops the editor while this call runs.
+    host.handler = async () => {
+      host.connected = false;
+      host.emit("editor.operation", { op: "rebuild", step: "editor.stop_editor", phase: "started" });
+      throw new Error("Bridge connection lost (close code 1006)");
+    };
+    const model = new ScriptedModel([
+      () => call("t1", "level", "get_outliner"),
+      (req) => {
+        const last = req.messages.at(-1)!.content as Array<{ content?: string }>;
+        expect(last[0].content).toMatch(/Outcome unknown/);
+        expect(last[0].content).toMatch(/BlueprintReadWrite should not be used on private members/);
+        expect(last[0].content).toMatch(/editor_restart/);
+        return text("I will fix the header and rebuild.");
+      },
+    ]);
+    const runner = new AgentRunner({ host, store, provider: () => model, model: () => "claude-opus-5-5", busy });
+    const s = store.create();
+    await runner.send(s.id, "look at the level");
+    expect(store.get(s.id)!.status).toBe("waiting");
+    host.emit("editor.operation", { op: "rebuild", step: "project.build", phase: "started" });
+    host.emit("editor.operation", { op: "rebuild", step: "project.build", phase: "failed", reason: errors });
+    await until(() => store.get(s.id)!.status === "idle");
+    expect(store.get(s.id)!.transcript.at(-1)).toMatchObject({ kind: "assistant", text: "I will fix the header and rebuild." });
+    unobserve();
+  });
+
+  it("an editor call waiting on a rebuild stops waiting when the build fails, and gets the build errors", async () => {
+    const busy = busyOn();
+    const unobserve = host.events.subscribe((e) => busy.observe(e));
+    host.connected = false;
+    host.emit("editor.operation", { op: "rebuild", step: "project.build", phase: "started" });
+    const model = new ScriptedModel([
+      () => call("t1", "level", "get_outliner"),
+      (req) => {
+        const last = req.messages.at(-1)!.content as Array<{ content?: string; is_error?: boolean }>;
+        expect(last[0]).toMatchObject({ is_error: true });
+        expect(last[0].content).toMatch(/the rebuild did not bring it back\. Build failed with exit code 6/);
+        expect(last[0].content).toMatch(/editor_restart/);
+        return text("Fixing it.");
+      },
+    ]);
+    const runner = new AgentRunner({ host, store, provider: () => model, model: () => "claude-opus-5-5", busy });
+    const s = store.create();
+    await runner.send(s.id, "look at the level");
+    expect(store.get(s.id)!.status).toBe("waiting");
+    host.emit("editor.operation", { op: "rebuild", step: "project.build", phase: "failed", reason: "Build failed with exit code 6" });
+    await until(() => store.get(s.id)!.status === "idle");
+    // The call was not sent to an editor that is not there.
+    expect(host.calls.filter((c) => c.action === "get_outliner")).toHaveLength(0);
+    unobserve();
+  });
+
   it("a paused turn resumes when the wait for the editor to attach runs out", async () => {
     const busy = new BusyTracker((type, data) => host.emit(`studio.${type}`, data), Date.now, () => host.connected, 50);
     host.editorOperation = async (op: string) => {
