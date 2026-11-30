@@ -386,6 +386,8 @@ export type TranscriptEntry = (
   | { kind: "assistant"; text: string; at: string; images?: Record<string, ReplyImageInfo> }
   | { kind: "tool"; call: ToolCallRecord }
   | { kind: "note"; text: string; at: string }
+  /** The model's thinking before a reply or call, kept so the card stays after the turn; seconds: how long it ran. */
+  | { kind: "thinking"; text: string; at: string; seconds?: number }
   | { kind: "dialog"; dialog: EditorDialog }
   /** What a turn changed in the project, with Keep or Revert per item: per-turn review. Main thread only. */
   | { kind: "review"; review: TurnReview }
@@ -582,7 +584,7 @@ export interface TurnDeltaEvent {
   sessionId: string;
   text: string;
 }
-/** studio.turn.thinking: the main agent's thinking, as what was added; `reset` when a new answer's thinking starts over. Never kept in the transcript. */
+/** studio.turn.thinking: the main agent's thinking, as what was added; `reset` when a new answer's thinking starts over. The transcript keeps it as a thinking entry when the answer lands. */
 export interface TurnThinkingEvent {
   sessionId: string;
   text: string;

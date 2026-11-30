@@ -8,6 +8,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import type { TranscriptEntry } from "@ue-mcp-studio/shared";
 import { NO_LIVE } from "@ue-mcp-studio/client-core";
 import { MainTranscript } from "./Transcript";
+import { AssetTranscriptContext } from "./asset-links";
 
 afterEach(cleanup);
 
@@ -44,5 +45,48 @@ describe("the live parts of a running turn", () => {
     render(<MainTranscript {...props} live={NO_LIVE} />);
     expect(screen.queryByRole("log", { name: "Output so far" })).toBeNull();
     expect(screen.queryByText("Thinking")).toBeNull();
+  });
+});
+
+describe("the thinking card of a finished turn", () => {
+  const TEXT = "The build log will say which module failed.";
+  const kept: TranscriptEntry[] = [
+    transcript[0],
+    { kind: "thinking", text: TEXT, at: "2026-11-16T10:00:03Z", seconds: 2 },
+    { kind: "assistant", text: "Done.", at: "2026-11-16T10:00:05Z" },
+  ];
+  const running = { thinking: TEXT, thinkingSince: Date.now(), output: null };
+  // As the chat view provides it: the transcript shown, so an entry knows its place.
+  const view = (list: TranscriptEntry[], live: typeof NO_LIVE, status: "running" | "idle") => (
+    <AssetTranscriptContext.Provider value={list}>
+      <MainTranscript {...props} transcript={list} status={status} live={live} />
+    </AssetTranscriptContext.Provider>
+  );
+  const isOpen = (label: string) => (screen.getByText(label).closest("details") as HTMLDetailsElement).open;
+
+  it("starts collapsed, with only its header", () => {
+    render(view(kept, NO_LIVE, "idle"));
+    expect(isOpen("Thinking 2s")).toBe(false);
+  });
+
+  it("is still in the transcript after the turn ends", () => {
+    const { rerender } = render(view(kept.slice(0, 1), running, "running"));
+    expect(isOpen("Thinking")).toBe(false);
+    rerender(view(kept, NO_LIVE, "idle"));
+    expect(screen.getByText("Thinking 2s")).toBeTruthy();
+    expect(screen.getByText(TEXT)).toBeTruthy();
+  });
+
+  it("stays open once the reader opened it, through the turn ending", () => {
+    const { rerender } = render(view(kept.slice(0, 1), running, "running"));
+    const live = screen.getByText("Thinking").closest("details") as HTMLDetailsElement;
+    act(() => {
+      live.open = true;
+      live.dispatchEvent(new Event("toggle"));
+    });
+    rerender(view(kept, NO_LIVE, "idle"));
+    expect(isOpen("Thinking 2s")).toBe(true);
+    rerender(view([...kept, { kind: "user", text: "thanks", at: "2026-11-16T10:01:00Z" }], NO_LIVE, "idle"));
+    expect(isOpen("Thinking 2s")).toBe(true);
   });
 });

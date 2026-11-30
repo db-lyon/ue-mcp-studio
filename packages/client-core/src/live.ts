@@ -1,8 +1,9 @@
 /**
  * What a running turn shows before it lands in the transcript, besides the
  * streamed answer: the model's thinking so far, and what the running call
- * has printed (a long build or cook). Neither is kept in the transcript; both
- * clients follow it from the event stream through this one reducer.
+ * has printed (a long build or cook). Both clients follow them from the event
+ * stream through this one reducer; the thinking lands in the transcript as a
+ * thinking entry when the answer does, and the output is not kept.
  */
 
 import { formatDuration } from "./chat-model.js";
@@ -67,4 +68,29 @@ export function applyLive(prev: LiveParts, type: string, data: Record<string, un
     default:
       return null;
   }
+}
+
+/** A kept thinking entry's header: "Thinking", then how long the think ran once that reached a second, "Thinking 2s". */
+export function thinkingEntryLabel(seconds: number | undefined): string {
+  return seconds !== undefined && seconds >= 1 ? `${THINKING_LABEL} ${formatDuration(seconds)}` : THINKING_LABEL;
+}
+
+/**
+ * Which thinking cards the reader has opened. A card starts folded; the choice
+ * is kept here, by session and transcript index, so the live card and the
+ * entry it becomes when the answer lands share it, and it outlives a render.
+ */
+const openThinking = new Map<string, boolean>();
+const thinkingWatchers = new Set<() => void>();
+
+export const thinkingKey = (sessionId: string | null | undefined, index: number): string => `${sessionId ?? ""}:${index}`;
+export const isThinkingOpen = (key: string): boolean => openThinking.get(key) ?? false;
+export function setThinkingOpen(key: string, open: boolean): void {
+  if (isThinkingOpen(key) === open) return;
+  openThinking.set(key, open);
+  for (const w of [...thinkingWatchers]) w();
+}
+export function watchThinking(fn: () => void): () => void {
+  thinkingWatchers.add(fn);
+  return () => void thinkingWatchers.delete(fn);
 }

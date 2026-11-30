@@ -1,4 +1,4 @@
-import { createContext, memo, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, memo, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { api } from "../api";
 import { MentionText } from "./MentionMenu";
 import { lineDiff, type Attachment, type TranscriptEntry, type TurnStatus } from "@ue-mcp-studio/shared";
@@ -38,6 +38,11 @@ import {
   LIVE_OUTPUT_LABEL,
   NO_LIVE,
   thinkingLabel,
+  thinkingEntryLabel,
+  thinkingKey,
+  isThinkingOpen,
+  setThinkingOpen,
+  watchThinking,
   type Call,
   type LiveParts,
   type ThreadItem,
@@ -79,6 +84,7 @@ export const EditMessageContext = createContext<((index: number, text: string, m
 /** One line of a conversation that is not a subagent: a message, a note or a tool call. Renders again only when the entry changes. */
 export const Entry = memo(function Entry({ entry }: { entry: TranscriptEntry }) {
   const transcript = useContext(AssetTranscriptContext);
+  const sessionId = useContext(SessionIdContext);
   if (entry.kind === "user") {
     const at = positionIn(transcript, entry);
     return <UserMessage entry={entry} at={at < 0 || entry.parent ? undefined : at} />;
@@ -88,6 +94,10 @@ export const Entry = memo(function Entry({ entry }: { entry: TranscriptEntry }) 
     return <Reply text={entry.text} images={entry.images} at={at < 0 ? undefined : at} />;
   }
   if (entry.kind === "note") return <div className="banner warn note">{entry.text}</div>;
+  if (entry.kind === "thinking") {
+    const at = positionIn(transcript, entry);
+    return <ThinkingCard id={thinkingKey(sessionId, at)} label={thinkingEntryLabel(entry.seconds)} text={entry.text} />;
+  }
   if (entry.kind === "dialog") return <DialogLine dialog={entry.dialog} />;
   if (entry.kind === "review") return <TurnReviewCard review={entry.review} />;
   if (entry.kind === "flow") return <FlowCard entry={entry} />;
@@ -330,6 +340,7 @@ export const MainTranscript = memo(function MainTranscript({ transcript, status,
   sent?: number;
 }) {
   const cards = useSlot("chat.card");
+  const sessionId = useContext(SessionIdContext);
   const askedIds = useAsked();
   const items = useMemo(() => mainTimeline(transcript, (t) => t.kind !== "card" || cards.some((i) => i.ext === t.ext && i.contribution.id === t.type), askedIds), [transcript, cards, askedIds]);
   const follow = useFollow<HTMLDivElement>(`${transcript.length}:${streaming.length}:${live.thinking.length}:${live.output?.text.length ?? 0}:${status}`, sent);
@@ -345,7 +356,7 @@ export const MainTranscript = memo(function MainTranscript({ transcript, status,
             <pre>{live.output.text}</pre>
           </div>
         )}
-        {live.thinking && <ThinkingBlock text={live.thinking} since={live.thinkingSince} />}
+        {live.thinking && <ThinkingBlock id={thinkingKey(sessionId, transcript.length)} text={live.thinking} since={live.thinkingSince} />}
         {streaming && <div className="msg assistant">{streaming}</div>}
         {asked > 0 && <div className="banner warn" role="status">Waiting on you: {asked === 1 ? "a call needs" : `${asked} calls need`} your approval below.</div>}
         {waiting && <div className="banner warn">Waiting for editor: {waitingCause ?? "not connected"}. The turn continues when it is back.</div>}
@@ -357,11 +368,17 @@ export const MainTranscript = memo(function MainTranscript({ transcript, status,
 });
 
 /** The model's thinking while it answers, with how long this think has run in its header; its own clock, so the thread does not render every second. */
-function ThinkingBlock({ text, since }: { text: string; since: number | null }) {
+function ThinkingBlock({ id, text, since }: { id: string; text: string; since: number | null }) {
   const now = useNow(true);
+  return <ThinkingCard id={id} label={thinkingLabel(since, now)} text={text} />;
+}
+
+/** The thinking card, folded until the reader opens it; their choice is kept by id, so it survives the live card becoming the kept one. */
+function ThinkingCard({ id, label, text }: { id: string; label: string; text: string }) {
+  const open = useSyncExternalStore(watchThinking, () => isThinkingOpen(id));
   return (
-    <details className="msg thinking" open>
-      <summary>{thinkingLabel(since, now)}</summary>
+    <details className="msg thinking" open={open} onToggle={(e) => setThinkingOpen(id, e.currentTarget.open)}>
+      <summary>{label}</summary>
       <div className="thinking-text">{text}</div>
     </details>
   );

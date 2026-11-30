@@ -36,7 +36,7 @@ const start = async (launch: Parameters<typeof runHarness>[0]) => {
 const published = (type: string, sessionId: string) => rig.host.published.filter((p) => p.type === type && p.data?.sessionId === sessionId);
 
 describe("live parts of a durable turn", () => {
-  it("streams the model's thinking as turn.thinking, and keeps it out of the transcript", async () => {
+  it("streams the model's thinking as turn.thinking, and keeps it in the transcript before the reply", async () => {
     fake = await startFakeAnthropic(() => ({ thinking: "The level has three actors, so check each one.", text: "All three are fine.", paceMs: 20 }));
     rig = durableRunner({ projectDir: path.join(dir, "project"), dataDir: path.join(dir, "data"), base: fake.base, start });
     const s = rig.store.create("t");
@@ -44,7 +44,11 @@ describe("live parts of a durable turn", () => {
     await until(() => rig.store.get(s.id)!.status === "idle" && rig.store.get(s.id)!.transcript.some((e) => e.kind === "assistant"), 30_000, "the turn");
     const thought = published("turn.thinking", s.id).map((p) => String(p.data?.text ?? "")).join("");
     expect(thought).toBe("The level has three actors, so check each one.");
-    expect(JSON.stringify(rig.store.get(s.id)!.transcript)).not.toContain("three actors, so check");
+    const kept = rig.store.get(s.id)!.transcript;
+    const at = kept.findIndex((e) => e.kind === "thinking");
+    expect(at).toBeGreaterThan(-1);
+    expect(kept[at]).toMatchObject({ kind: "thinking", text: "The level has three actors, so check each one." });
+    expect(kept[at + 1]).toMatchObject({ kind: "assistant", text: "All three are fine." });
   }, 60_000);
 
   it("streams a running command's output as tool.output under its call", async () => {
