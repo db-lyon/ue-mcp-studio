@@ -8,6 +8,16 @@ import type { DialogBlock, EditorDialog } from "@ue-mcp-studio/shared";
 type Item = NonNullable<EditorDialog["items"]>[number];
 type Table = Extract<DialogBlock, { type: "table" }>;
 
+/**
+ * The dialog cards a chat draws: the dialogs this chat's calls met, and any no
+ * session owns (another client's call), so a dialog the banner names always has
+ * a card to answer it from. A native Windows dialog is drawn above every view
+ * instead, as its own card.
+ */
+export function chatDialogs(dialogs: readonly EditorDialog[], sessionId: string): EditorDialog[] {
+  return dialogs.filter((d) => !d.native && (d.sessionId === sessionId || d.sessionId === null));
+}
+
 /** A row a person can tick: one carrying a path, which the header's select-all box does not. */
 function tickable(i: Item): boolean {
   return i.cells.some((c) => c.startsWith("/"));

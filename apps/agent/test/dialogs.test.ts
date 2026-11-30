@@ -283,6 +283,20 @@ describe("dialogs Studio was not asked about", () => {
     expect(broker.state().dialogs[0]).toMatchObject({ title: "Message", sessionId: null, mode: "defer", asking: null });
   });
 
+  it("puts one an editor_restart met on that session's card, with a line in its transcript", async () => {
+    const { broker, emit, host, store, s } = setup();
+    s.transcript.push({ kind: "tool", call: { id: "tu2", name: "editor_restart", input: { operation: "rebuild", reason: "header change" }, outcome: "pending", startedAt: "now" } });
+    store.save(s);
+    let finish!: () => void;
+    host.editorOperation = () => new Promise((resolve) => { finish = () => resolve({}); });
+    const op = broker.wrap(host, s.id).editorOperation("rebuild");
+    emit("dialog.opened", { editor: "Scratch", title: "Save Content", message: "Save these?", buttons: BUTTONS, mode: "auto" });
+    expect(broker.state().dialogs[0]).toMatchObject({ title: "Save Content", sessionId: s.id, toolUseId: "tu2", call: "editor_restart.rebuild" });
+    expect(store.get(s.id)!.transcript.at(-1)).toMatchObject({ kind: "dialog", dialog: { title: "Save Content" } });
+    finish();
+    await op;
+  });
+
   it("will not answer one that nobody put to Studio, outside auto", async () => {
     const { broker, emit } = setup();
     emit("dialog.opened", { editor: "Scratch", title: "Message", message: "Hi", buttons: ["OK"], mode: "defer" });

@@ -9,7 +9,7 @@ import { useBack } from "../back";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, AppState, Pressable, RefreshControl, ScrollView, useWindowDimensions, View } from "react-native";
 import { SLASH_COMMANDS, contextView, parseSlashCommand, type ActionRunRequest, type FlowRunRequest, type SessionDetail, type SessionOps, type SessionSummary, type StudioSettings } from "@ue-mcp-studio/shared";
-import { NO_LIVE, applyLive, type LiveParts } from "@ue-mcp-studio/client-core";
+import { NO_LIVE, applyLive, chatDialogs, type LiveParts } from "@ue-mcp-studio/client-core";
 import { CHAT_INTRO, DetailLoader, SESSIONS_SLOW, SESSION_TRY_AGAIN, SESSION_TRY_AGAIN_LABEL, sessionLoadFailed, chatPane, composerPlaceholder, composerQueues, composerTarget, listedSubagents, sessionGone, subagentsLine, subagentsOf, subagentsPress, toMainFromThread, unreachable } from "@ue-mcp-studio/client-core";
 import { useProjectNav } from "../nav";
 import { writeLocation } from "../location";
@@ -713,7 +713,7 @@ export function Chat({ nav, initialSession = null, onSettings, active = true, on
                           onSendNow={(qid) => queueCall(api.sendQueuedNow(detail.id, qid))}
                         />
                         {/* A native Windows dialog is drawn above every view (DialogBanner), not here as well. */}
-                        <DialogCards dialogs={(dialogs.state?.dialogs ?? []).filter((d) => d.sessionId === detail.id && !d.native)} now={dialogs.now()} />
+                        <DialogCards dialogs={chatDialogs(dialogs.state?.dialogs ?? [], detail.id)} now={dialogs.now()} />
                         <Approvals sessionId={detail.id} approvals={detail.approvals ?? []} />
                         <FormCards forms={forms} />
                         {remoteCmd.reply === detail.id ? (

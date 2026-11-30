@@ -33,7 +33,7 @@ import { AssetLinksContext, AssetTranscriptContext, useAssetLinks } from "../cha
 import { readLocation, writeLocation } from "../location";
 import { useSessionFocus } from "../focus";
 import { chatPane } from "../chat/pane";
-import { DetailLoader, NO_LIVE, applyLive, composerPlaceholder, composerQueues, composerTarget, sessionGone, toMainFromThread, type LiveParts } from "@ue-mcp-studio/client-core";
+import { DetailLoader, NO_LIVE, applyLive, chatDialogs, composerPlaceholder, composerQueues, composerTarget, sessionGone, toMainFromThread, type LiveParts } from "@ue-mcp-studio/client-core";
 import { SessionLoading, SessionRowsLoading } from "../chat/Skeleton";
 import { ChatHeader } from "../chat/ChatHeader";
 import { Sheet } from "../chat/Sheet";
@@ -679,7 +679,7 @@ export function ChatView({ daemon, nav, active = true, onSettings }: {
               onSendNow={(qid) => queueCall(api.sendQueuedNow(detail.id, qid))}
             />
             {/* A native Windows dialog is drawn above every view (DialogBanner), not here as well. */}
-            <DialogCards dialogs={(dialogs.state?.dialogs ?? []).filter((d) => d.sessionId === detail.id && !d.native)} now={dialogs.now()} />
+            <DialogCards dialogs={chatDialogs(dialogs.state?.dialogs ?? [], detail.id)} now={dialogs.now()} />
             <Approvals sessionId={detail.id} approvals={detail.approvals ?? []} />
             <FormCards forms={forms} />
             {remoteReply === detail.id && (
