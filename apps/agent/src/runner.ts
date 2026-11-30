@@ -26,6 +26,7 @@ import { compactedMessages, conversationText, estimateMessagesTokens, isCompacte
 import type { QueuedMessage, ReplyImageInfo } from "@ue-mcp-studio/shared";
 import type { CardEntry, CardPost } from "@ue-mcp-studio/extension-api";
 import type { BusyTracker } from "./busy.js";
+import type { EditorOperationFailure } from "@ue-mcp-studio/shared";
 import type { DialogBroker } from "./dialogs.js";
 import { TOOLS, WORK_TOOLS, editorConnected, executeTool, forModel, packageFile, validateInput, verifyUnknown, type AgentHost, type ToolExecution, type TurnCallOptions } from "./tools.js";
 import type Anthropic from "@anthropic-ai/sdk";
@@ -2228,7 +2229,15 @@ ${result}`);
     // A subagent working while the main agent is not replying waits for the editor without making the session wait.
     const quiet = detached || (!!owner && !this.replying.has(s.id));
     if (sub?.aborted) return stoppedHere();
-    if (name === "ue_mcp" && input.action === "call") await this.waitForEditor(s, signal, Infinity, quiet);
+    if (name === "ue_mcp" && input.action === "call") {
+      await this.waitForEditor(s, signal, Infinity, quiet);
+      const failure = !sub?.aborted && !controller.signal.aborted ? this.editorFailure() : null;
+      if (failure) {
+        const exec = this.failedCall(failure);
+        this.recordOutcome(s, { id: toolId, name, input, state: "done", result: exec.text, isError: true }, "error");
+        return exec;
+      }
+    }
     if (sub?.aborted) return stoppedHere();
     const gate = await this.gate(s, toolId, name, input, signal);
     if (sub?.aborted) return stoppedHere();
@@ -2339,6 +2348,29 @@ ${result}`);
   }
 
   /**
+   * The restart or rebuild that ended without bringing the editor back, while
+   * the editor is still gone. Nothing will bring it back by itself, so a call
+   * waiting on it is answered with why instead (a failed build's errors).
+   */
+  private editorFailure(): EditorOperationFailure | null {
+    if (editorConnected(this.o.host)) return null;
+    const busy = this.o.busy?.state();
+    return busy?.failure && !busy.operation ? busy.failure : null;
+  }
+
+  /** What a call the editor's absence stopped is answered with, and how to go on. */
+  private failureText(f: EditorOperationFailure): string {
+    const again = f.op === "rebuild" ? "rebuild" : "restart";
+    return `The editor is not running: the ${f.op} did not bring it back. ${f.reason}\n`
+      + `Fix the cause, then call editor_restart with operation "${again}" to bring the editor back.`;
+  }
+
+  /** A ue_mcp call answered with the failure instead of being sent to an editor that is not there. */
+  private failedCall(f: EditorOperationFailure): ToolExecution {
+    return { text: `Not run: ${this.failureText(f)}`, isError: true, outcome: "error", touched: [], saved: [] };
+  }
+
+  /**
    * Hold a tool call until the editor is back, showing the session as waiting
    * meanwhile. While a restart or rebuild runs it waits up to `limitMs`; with
    * none running, only IDLE_EDITOR_WAIT_MS. False when it gave up first.
@@ -2350,7 +2382,8 @@ ${result}`);
     let cause = this.causeNow();
     // quiet: a subagent the user assigned waits without making the session's own state waiting.
     if (!quiet) this.setStatus(s, "waiting", cause);
-    while (!editorConnected(this.o.host) && !signal.aborted && Date.now() < end && (this.operating() || Date.now() - start < IDLE_EDITOR_WAIT_MS)) {
+    // A restart or rebuild that ended without the editor ends the wait: nothing will bring it back.
+    while (!editorConnected(this.o.host) && !signal.aborted && Date.now() < end && !this.editorFailure() && (this.operating() || Date.now() - start < IDLE_EDITOR_WAIT_MS)) {
       await new Promise((r) => setTimeout(r, 1000));
       const now = this.causeNow();
       if (!quiet && now !== cause && !signal.aborted && !editorConnected(this.o.host)) this.setStatus(s, "waiting", (cause = now));
@@ -3716,9 +3749,11 @@ ${result}`);
       }
 
       if (p.state === "unknown") {
-        if (!editorConnected(this.o.host)) return this.pause(s);
+        // Paused until the editor is back, unless a restart or rebuild ended without it: then nothing brings it back.
+        const failure = this.editorFailure();
+        if (!editorConnected(this.o.host) && !failure) return this.pause(s);
         p.state = "done";
-        p.result = verifyUnknown(this.o.host, p.input, s.waitingCause ?? this.lastCause);
+        p.result = verifyUnknown(this.o.host, p.input, s.waitingCause ?? this.lastCause) + (failure ? `\n${this.failureText(failure)}` : "");
         p.isError = true;
         this.recordOutcome(s, p, "unknown");
         continue;
@@ -3727,6 +3762,14 @@ ${result}`);
       const needsEditor = p.name === "ue_mcp" && p.input.action === "call";
       // Paused only while a restart or rebuild will bring the editor back; otherwise the call gets the daemon's own answer.
       if (needsEditor && !editorConnected(this.o.host) && this.operating()) return this.pause(s);
+      const failure = needsEditor ? this.editorFailure() : null;
+      if (failure) {
+        p.state = "done";
+        p.result = this.failedCall(failure).text;
+        p.isError = true;
+        this.recordOutcome(s, p, "error");
+        continue;
+      }
 
       // Waiting for the user leaves the call queued, so a daemon restart asks again rather than guessing.
       const gate = await this.gate(s, p.id, p.name, p.input, signal);
@@ -4047,6 +4090,13 @@ ${result}`);
           // One working while the main agent is not replying waits for the editor without making the session wait.
           if (u.name === "ue_mcp" && input.action === "call") await this.waitForEditor(s, signal, Infinity, detached || !this.replying.has(s.id));
           if (signal.aborted) return stopped();
+          const failure = u.name === "ue_mcp" && input.action === "call" ? this.editorFailure() : null;
+          if (failure) {
+            const text = this.failedCall(failure).text;
+            this.recordOutcome(s, { id: u.id, name: u.name, input, state: "done", result: text, isError: true }, "error");
+            results.push({ type: "tool_result", tool_use_id: u.id, content: text, is_error: true });
+            continue;
+          }
           const gate = await this.gate(s, u.id, u.name, input, signal);
           if (gate && "stopped" in gate) return stopped();
           if (gate) {
