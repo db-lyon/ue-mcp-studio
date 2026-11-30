@@ -6,7 +6,24 @@
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Linking, Pressable, ScrollView, View } from "react-native";
-import { HttpError, REMOTE_PLUGINS_NOTE, catalogDetails, isInstalled, searchCatalog, type CatalogPlugin, type InstalledPlugin } from "@ue-mcp-studio/client-core";
+import {
+  HttpError,
+  PLUGIN_UI_CHANGED,
+  REMOTE_PLUGINS_NOTE,
+  catalogDetails,
+  isInstalled,
+  pluginLabel,
+  pluginRowButtons,
+  pluginUiApiOver,
+  pluginUiSupported,
+  searchCatalog,
+  type CatalogPlugin,
+  type InstalledPlugin,
+  type PluginButton,
+  type PluginUiListing,
+} from "@ue-mcp-studio/client-core";
+import { useProjectNav } from "../../nav";
+import { PluginViewSheet } from "./PluginViewSheet";
 import { Banner, Button, Card, Input, labelFont, Markdown, NavBarBacking, Pill, Spacer, T, bannerText, useSheetInsets, useTheme } from "../../ui";
 import { CardLabel, Span, Txt, pageScroll } from "../settings/controls";
 import { useSettingsApi } from "../settings/hooks";
@@ -37,6 +54,17 @@ export function PluginsScreen({ daemon, embedded = false }: { daemon: DaemonStat
   useEffect(() => {
     if (changes) api.plugins().then((r) => setInstalled(r.plugins), () => undefined);
   }, [changes]);
+  // Plugins' own buttons and views (feature "plugins.ui"); an older daemon shows none.
+  const { project } = useProjectNav();
+  const uiApi = useMemo(() => pluginUiApiOver(project.transport), [project.transport]);
+  const uiOn = pluginUiSupported(daemon.health);
+  const [ui, setUi] = useState<PluginUiListing | null>(null);
+  const [viewing, setViewing] = useState<{ plugin: string; button: PluginButton } | null>(null);
+  const uiChanges = daemon.events.filter((e) => e.type === PLUGIN_UI_CHANGED).length;
+  useEffect(() => {
+    if (!uiOn) return setUi(null);
+    uiApi.list().then(setUi, () => setUi(null));
+  }, [uiOn, uiApi, uiChanges]);
 
   const shown = useMemo(() => searchCatalog(catalog ?? [], query), [catalog, query]);
   /** A paragraph's 1em margin, and what is left of it over the 12px the title or note above already gives. */
@@ -77,7 +105,7 @@ export function PluginsScreen({ daemon, embedded = false }: { daemon: DaemonStat
         {installed?.length === 0 ? <Txt tone="muted" style={after12}>No plugins in this project yet. Browse the catalog below.</Txt> : null}
         {installed?.map((p, i) => (
           <View key={p.name} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, paddingVertical: 8, borderBottomWidth: i === installed.length - 1 ? 0 : 1, borderBottomColor: t.c.line }}>
-            <Txt weight={700}>{p.name}</Txt>
+            <Txt weight={700}>{pluginLabel(p)}</Txt>
             <Txt size={12} tone="dim">
               {p.version ?? "not installed"}
               {p.pinned ? `, pinned ${p.pinned}` : ""}
@@ -89,6 +117,14 @@ export function PluginsScreen({ daemon, embedded = false }: { daemon: DaemonStat
               <Txt size={12} tone="dim">
                 adds {p.categories.join(", ")}
               </Txt>
+            ) : null}
+            {pluginRowButtons(ui, p.name).length > 0 ? (
+              <>
+                <Spacer />
+                {pluginRowButtons(ui, p.name).map((b) => (
+                  <Button key={b.id} size="small" title={b.label} label={b.label} onPress={() => setViewing({ plugin: pluginLabel(p), button: b })} />
+                ))}
+              </>
             ) : null}
             {p.problems.length > 0 ? (
               <Txt size={12} tone="dim" style={{ flexBasis: "100%" }}>
@@ -144,6 +180,7 @@ export function PluginsScreen({ daemon, embedded = false }: { daemon: DaemonStat
           })}
         </View>
       </Card>
+      {viewing ? <PluginViewSheet plugin={viewing.plugin} button={viewing.button} onClose={() => setViewing(null)} /> : null}
     </Frame>
   );
 }

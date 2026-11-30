@@ -45,6 +45,7 @@ export async function mobileQaServer(root, { plugins = [] } = {}) {
         { find: /^expo-image$/, replacement: mock("expo-image.tsx") },
         { find: /^expo-video$/, replacement: mock("expo-video.tsx") },
         { find: /^expo-document-picker$/, replacement: mock("document-picker.ts") },
+        { find: /^react-native-webview$/, replacement: mock("webview.tsx") },
         { find: /^@ue-mcp-studio\/(remote|client-core|shared|extension-api)$/, replacement: `${root}/packages/$1/src/index.ts` },
       ],
     },

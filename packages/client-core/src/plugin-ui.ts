@@ -12,6 +12,7 @@
  * messages to a PluginViewBridge, which answers them.
  */
 import type { DaemonHealth } from "ue-mcp/daemon";
+import { requestJson, type Transport } from "./transport.js";
 
 /** The daemon feature, in /v1/health, that says it serves plugin views. */
 export const PLUGIN_UI_FEATURE = "plugins.ui";
@@ -225,6 +226,8 @@ export function pluginUiApi(request: PluginUiRequest) {
   };
 }
 export type PluginUiApi = ReturnType<typeof pluginUiApi>;
+/** The same routes over a Transport (the phone's sealed one); a refusal throws HttpError with its status. */
+export const pluginUiApiOver = (t: Transport): PluginUiApi => pluginUiApi(<T>(method: string, path: string, body?: unknown) => requestJson<T>(t, method, path, body !== undefined ? { json: body } : {}));
 
 // ── The installed row's own buttons ─────────────────────────────────
 

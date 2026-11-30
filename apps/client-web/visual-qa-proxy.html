@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Plugin view proxy</title>
+<style>html, body { margin: 0; padding: 0; background: transparent; } iframe { display: block; width: 100%; height: 100vh; border: 0; }</style>
+</head>
+<body>
+<script>
+// The visual QA harness's stand-in for the daemon's sandbox proxy page (ue-mcp#1963): it says it is
+// ready, takes the view's page, writes it into an inner frame, and relays every other message both
+// ways. It serves no data; the real one runs on the daemon's second loopback origin.
+(function () {
+  var inner = null;
+  window.addEventListener("message", function (e) {
+    var m = e.data;
+    if (!m || m.jsonrpc !== "2.0") return;
+    if (e.source === window.parent) {
+      if (m.method === "ui/notifications/sandbox-resource-ready") {
+        inner = document.createElement("iframe");
+        inner.setAttribute("sandbox", "allow-scripts allow-forms");
+        inner.srcdoc = m.params.html;
+        document.body.appendChild(inner);
+        return;
+      }
+      if (inner && inner.contentWindow) inner.contentWindow.postMessage(m, "*");
+      return;
+    }
+    if (inner && e.source === inner.contentWindow) window.parent.postMessage(m, "*");
+  });
+  window.parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/sandbox-proxy-ready", params: {} }, "*");
+})();
+</script>
+</body>
+</html>

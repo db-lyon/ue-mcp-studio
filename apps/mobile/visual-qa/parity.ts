@@ -254,6 +254,8 @@ export const PARITY: Record<string, ParityEntry> = {
   "plugins-remote-search": {owner: "agent-b", type: { into: '[aria-label="Search plugins"]', text: "voxel" }},
   "plugins-remote-error": {owner: "agent-b"},
   "plugins-remote-unsupported": {owner: "agent-b"},
+  "plugins-ui-buttons": {owner: "agent-b"},
+  "plugins-ui-view": {owner: "agent-b", clicks: ["Settings"]},
   "settings-diagnostics-filtered": {owner: "agent-b", type: { into: '[aria-label="Filter events"]', text: "remote" }},
   "settings-diagnostics-no-editor": {owner: "agent-b"},
   "editor-chip-operation": {owner: "agent-a"},
