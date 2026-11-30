@@ -145,3 +145,19 @@ describe("the main thread folds steps", () => {
     expect(stepsTrouble(folds(items)[0])).toBe("1 failed");
   });
 });
+
+describe("a thinking card between calls", () => {
+  const think = (text: string): TranscriptEntry => ({ kind: "thinking", text, at: at(1), seconds: 2 });
+
+  it("sits beside the run without splitting it", () => {
+    const items = mainTimeline([user("go"), think("a"), read("a"), think("b"), read("b"), think("c"), read("c"), reply("done")]);
+    expect(folds(items).map((c) => c.length)).toEqual([3]);
+    expect(kinds(items)).toEqual(["entry", "entry", "entry", "entry", "steps", "entry"]);
+  });
+
+  it("stays before the reply it led to", () => {
+    const items = mainTimeline([user("go"), read("a"), read("b"), think("c"), reply("done")]);
+    expect(kinds(items)).toEqual(["entry", "steps", "entry", "entry"]);
+    expect((items[2] as { entry: TranscriptEntry }).entry.kind).toBe("thinking");
+  });
+});

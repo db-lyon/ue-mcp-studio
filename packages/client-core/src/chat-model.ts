@@ -322,7 +322,19 @@ export function stepsTrouble(calls: Call[]): string {
  */
 export function timeline(entries: TranscriptEntry[], asked: ReadonlySet<string> = NONE): ThreadItem[] {
   const out: ThreadItem[] = [];
+  // Thinking cards wait for the next line: ahead of a run they would split, they sit beside it, so the run stays one group.
+  let pending: ThreadItem[] = [];
   for (const t of entries) {
+    if (t.kind === "thinking") {
+      pending.push({ kind: "entry", entry: t });
+      continue;
+    }
+    if (pending.length) {
+      const run = out[out.length - 1];
+      if (run?.kind === "steps" && t.kind === "tool" && t.call.name !== "agent" && foldsAway(t.call, asked)) out.splice(out.length - 1, 0, ...pending);
+      else out.push(...pending);
+      pending = [];
+    }
     const last = out[out.length - 1];
     if (t.kind === "tool" && t.call.name === "agent") {
       if (last?.kind === "agents") last.calls.push(t.call);
@@ -334,6 +346,7 @@ export function timeline(entries: TranscriptEntry[], asked: ReadonlySet<string> 
     // The card follows what started PIE; the calls after it fold into a run of their own.
     if (startsPie(t)) out.push({ kind: "pie", key: pieKey(t), current: false });
   }
+  out.push(...pending);
   for (let i = out.length - 1; i >= 0; i--) {
     const item = out[i];
     if (item.kind !== "pie") continue;

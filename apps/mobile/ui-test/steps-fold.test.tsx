@@ -100,3 +100,14 @@ describe("a run of steps on a phone", () => {
     expect(screen.getByRole("button", { name: "Read 2 files, ran 1 command, 1 failed" })).toBeTruthy();
   });
 });
+
+describe("thinking cards between calls on a phone", () => {
+  it("leave the run as one fold, with every card still shown", () => {
+    const think = (text: string): TranscriptEntry => ({ kind: "thinking", text, at: at(1), seconds: 2 });
+    const t = [user, think("first"), read("a/One.md"), think("second"), read("a/Two.md"), think("third"), read("a/Three.md"), reply("Done.")];
+    renderInProject(<MainTranscript {...props(t)} />);
+    expect(screen.getAllByRole("button", { name: /^Read \d+ files?/ }).length).toBe(1);
+    expect(screen.getByRole("button", { name: "Read 3 files" })).toBeTruthy();
+    expect(screen.getAllByText("▶ THINKING 2S").length).toBe(3);
+  });
+});
