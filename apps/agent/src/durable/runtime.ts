@@ -156,6 +156,8 @@ export class DurableTurns {
   private readonly sent = new Map<string, string>();
   /** The main agent's thinking already published as turn.thinking, per session. */
   private readonly thought = new Map<string, string>();
+  /** When that thinking began (ms), for how long it ran. */
+  private readonly thoughtSince = new Map<string, number>();
   /** Sessions being stopped by the user: their run's end is not a reply ending. */
   private readonly stopping = new Set<string>();
   /** A reply waiting for a stopped run's end before it starts, by session. */
@@ -460,6 +462,7 @@ export class DurableTurns {
           const had = this.thought.get(s.id) ?? "";
           const more = m.thinking.startsWith(had) ? m.thinking.slice(had.length) : m.thinking;
           this.thought.set(s.id, m.thinking);
+          if (!had || !m.thinking.startsWith(had)) this.thoughtSince.set(s.id, Date.now());
           if (more) this.h.host.events.publish("turn.thinking", { sessionId: s.id, text: more, ...(m.thinking.startsWith(had) ? {} : { reset: true }) });
         }
         return;
@@ -544,13 +547,22 @@ export class DurableTurns {
     const at = new Date().toISOString();
     if (e.role === "assistant") {
       if (e.usage && (e.usage.input || e.usage.output)) this.h.spent(s, parent, e.usage, e.model || "", !this.ledgerMode());
+      if (!parent) {
+        // The thinking shown live stays in the transcript, ahead of the reply or calls it led to.
+        const thought = this.thought.get(s.id);
+        if (thought && (e.text || e.toolCalls?.length)) {
+          const began = this.thoughtSince.get(s.id);
+          this.h.addEntry(s, { kind: "thinking", text: thought, at, ...(began ? { seconds: Math.floor((Date.now() - began) / 1000) } : {}) });
+          this.thought.delete(s.id);
+          this.thoughtSince.delete(s.id);
+        }
+      }
       if (e.text) {
         this.h.addEntry(s, { kind: "assistant", text: e.text, at, ...(parent ? { parent } : {}) });
         if (!parent) {
           // An earlier Studio's session keeps its copy until its next reply here empties it.
           if (!s.durable.only) mirrorAssistant(s.messages, e.text);
           this.sent.delete(s.id);
-          this.thought.delete(s.id);
         }
       }
       for (const c of e.toolCalls ?? []) {
@@ -594,6 +606,7 @@ export class DurableTurns {
     this.h.active.delete(s.id);
     this.sent.delete(s.id);
     this.thought.delete(s.id);
+    this.thoughtSince.delete(s.id);
     if (this.stopping.delete(s.id)) {
       this.h.replying.delete(s.id);
       this.stopEnded.get(s.id)?.();

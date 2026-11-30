@@ -30,6 +30,7 @@ const ENTRY_NEEDS: Record<string, (e: Record<string, unknown>) => boolean> = {
   user: (e) => typeof e.text === "string",
   assistant: (e) => typeof e.text === "string",
   note: (e) => typeof e.text === "string",
+  thinking: (e) => typeof e.text === "string",
   tool: (e) => isObj(e.call) && typeof e.call.id === "string" && typeof e.call.name === "string",
   dialog: (e) => isObj(e.dialog),
   qa: (e) => isObj(e.run),

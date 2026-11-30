@@ -5,7 +5,7 @@
  * line while the reader is at the bottom, with a New messages pill under it
  * when they have scrolled up; a subagent's own thread is drawn the same way.
  */
-import { createContext, memo, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, memo, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { FlatList, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle } from "react-native";
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 import { lineDiff, type Attachment, type ReplyImageInfo, type SessionAgent, type TranscriptEntry, type TurnStatus } from "@ue-mcp-studio/shared";
@@ -38,6 +38,11 @@ import {
   LIVE_OUTPUT_LABEL,
   NO_LIVE,
   thinkingLabel,
+  thinkingEntryLabel,
+  thinkingKey,
+  isThinkingOpen,
+  setThinkingOpen,
+  watchThinking,
   type AgentState,
   type Call,
   type LiveParts,
@@ -98,6 +103,7 @@ export const EditMessageContext = createContext<((index: number, text: string, m
 export const Entry = memo(function Entry({ entry }: { entry: TranscriptEntry }) {
   const transcript = useContext(AssetTranscriptContext);
   const from = useContext(TranscriptFromContext);
+  const sessionId = useContext(SessionIdContext);
   if (entry.kind === "user") {
     const at = positionIn(transcript, entry);
     return <UserMessage entry={entry} at={at < 0 || entry.parent ? undefined : from + at} />;
@@ -107,6 +113,10 @@ export const Entry = memo(function Entry({ entry }: { entry: TranscriptEntry }) 
     return <Reply text={entry.text} images={entry.images} at={at < 0 ? undefined : from + at} />;
   }
   if (entry.kind === "note") return <Note text={entry.text} />;
+  if (entry.kind === "thinking") {
+    const at = positionIn(transcript, entry);
+    return <ThinkingCard id={thinkingKey(sessionId, at < 0 ? at : from + at)} testID="thinking" label={thinkingEntryLabel(entry.seconds)} text={entry.text} />;
+  }
   if (entry.kind === "dialog") return <DialogLine dialog={entry.dialog} />;
   if (entry.kind === "review") return <TurnReviewCard review={entry.review} />;
   if (entry.kind === "flow") return <FlowCard entry={entry} />;
@@ -375,14 +385,19 @@ function StreamPiece({ text, first, last }: { text: string; first: boolean; last
 }
 
 /** .msg.thinking: the model's thinking while it answers, quiet and folded open, gone once the answer lands; its header says how long this think has run. */
-function ThinkingLine({ text, since }: { text: string; since: number | null }) {
-  const t = useTheme();
-  const [open, setOpen] = useState(true);
+function ThinkingLine({ id, text, since }: { id: string; text: string; since: number | null }) {
   const now = useNow(true);
+  return <ThinkingCard id={id} testID="live-thinking" label={thinkingLabel(since, now)} text={text} />;
+}
+
+/** The thinking card, folded until the reader opens it; their choice is kept by id, so it survives the live card becoming the kept one. */
+function ThinkingCard({ id, testID, label, text }: { id: string; testID: string; label: string; text: string }) {
+  const t = useTheme();
+  const open = useSyncExternalStore(watchThinking, () => isThinkingOpen(id));
   return (
-    <View testID="live-thinking" style={{ alignSelf: "flex-start", maxWidth: "100%", marginVertical: 4, paddingVertical: 6, paddingHorizontal: 10, borderLeftWidth: 2, borderLeftColor: t.c.line }}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((o) => !o)} style={{ minHeight: 32, justifyContent: "center" }}>
-        <Text style={[labelFont(t), { color: t.c.dim }]}>{thinkingLabel(since, now).toUpperCase()}</Text>
+    <View testID={testID} style={{ alignSelf: "flex-start", maxWidth: "100%", marginVertical: 4, paddingVertical: 6, paddingHorizontal: 10, borderLeftWidth: 2, borderLeftColor: t.c.line }}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setThinkingOpen(id, !open)} style={{ minHeight: 32, justifyContent: "center" }}>
+        <Text style={[labelFont(t), { color: t.c.dim }]}>{`${open ? "▼" : "▶"} ${label}`.toUpperCase()}</Text>
       </Pressable>
       {open ? <Text style={[baseFont(t), { color: t.c.dim, fontSize: 12.5 }]}>{text}</Text> : null}
     </View>
@@ -403,7 +418,7 @@ function LiveOutputBox({ text }: { text: string }) {
 }
 
 /** The live parts as rows after the thread: the running call's output, then the thinking. */
-function liveRows(live: LiveParts): ThreadRow[] {
+function liveRows(live: LiveParts, thinkingId: string): ThreadRow[] {
   const rows: ThreadRow[] = [];
   if (live.output) {
     const text = live.output.text;
@@ -412,7 +427,7 @@ function liveRows(live: LiveParts): ThreadRow[] {
   if (live.thinking) {
     const text = live.thinking;
     const since = live.thinkingSince;
-    rows.push({ key: "live-thinking", render: () => <ThinkingLine text={text} since={since} /> });
+    rows.push({ key: "live-thinking", render: () => <ThinkingLine id={thinkingId} text={text} since={since} /> });
   }
   return rows;
 }
@@ -789,7 +804,9 @@ export const MainTranscript = memo(function MainTranscript({ transcript, status,
   const asked = askedIds.size;
   const rows = useMemo(() => itemRows(items, transcript, from, onOpen, onStop), [items, transcript, onOpen, onStop, from]);
   // The streaming reply is the newest line, cut into pieces as it grows.
-  const drawn = useMemo(() => [...rows, ...liveRows(live), ...(streaming ? [streamRow(streaming)] : [])], [rows, live, streaming]);
+  const sessionId = useContext(SessionIdContext);
+  const thinkingId = thinkingKey(sessionId, from + transcript.length);
+  const drawn = useMemo(() => [...rows, ...liveRows(live, thinkingId), ...(streaming ? [streamRow(streaming)] : [])], [rows, live, streaming, thinkingId]);
   const foot =
     asked > 0 || waiting || (status === "error" && error) ? (
       <>
