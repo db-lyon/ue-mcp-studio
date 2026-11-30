@@ -101,6 +101,9 @@ const ALLOW: Array<{ methods: string[] | "any"; path: RegExp }> = [
   { methods: ["GET"], path: /^\/v1\/(health|events|install|update)$/ },
   // The Plugins tab, read only: the installed list and the registry's catalog. Install, update and remove stay on the computer.
   { methods: ["GET"], path: /^\/v1\/plugins(\/catalog)?$/ },
+  // A plugin's own views (ue-mcp#1963): the list, a view's page, and a view's calls, which core holds to that plugin's app actions.
+  { methods: ["GET"], path: /^\/v1\/plugins\/ui(\/view)?$/ },
+  { methods: ["POST"], path: /^\/v1\/plugins\/ui\/call$/ },
   { methods: ["POST"], path: /^\/v1\/editor\/(start|stop|restart|rebuild)$/ },
   // Cancel on a held editor operation denies its consent request. Approving goes through /v1/editor with force, above.
   { methods: ["POST"], path: /^\/v1\/disruptions\/r-[0-9a-f]{1,16}\/deny$/ },

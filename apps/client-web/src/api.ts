@@ -73,7 +73,7 @@ import type {
   ViewportStatus,
 } from "@ue-mcp-studio/shared";
 import { alive, fromUeMcp, recordDiag } from "./diag";
-import { hubApi, notificationsOf, threadQuery, uploadChunked, uploadInParts } from "@ue-mcp-studio/client-core";
+import { hubApi, pluginUiApi, notificationsOf, threadQuery, uploadChunked, uploadInParts } from "@ue-mcp-studio/client-core";
 import type { HubLeaseEvent } from "ue-mcp/daemon";
 import { FILE_REVEAL_PATH } from "@ue-mcp-studio/shared";
 import type { AgentThreadPage, Notice, NotifyDelivery, NotifyDevice, ProjectNotifyUpdate } from "@ue-mcp-studio/shared";
@@ -220,6 +220,8 @@ export const api = {
   cancelGitHubLink: () => call<void>("DELETE", "/v1/ext/studio/account/github/link"),
   plugins: () => call<{ plugins: InstalledPlugin[] }>("GET", "/v1/plugins"),
   pluginCatalog: () => call<{ plugins: CatalogPlugin[] }>("GET", "/v1/plugins/catalog"),
+  /** Plugins' own views and row buttons (ue-mcp#1963, feature "plugins.ui"), over this page's fetch. */
+  pluginUi: pluginUiApi(<T,>(method: string, url: string, body?: unknown) => call<T>(method, url, body)),
   installPlugin: (name: string) => pluginCommand("install", { name }),
   updatePlugin: (name?: string) => pluginCommand("update", name ? { name } : {}),
   uninstallPlugin: (name: string) => pluginCommand("uninstall", { name }),

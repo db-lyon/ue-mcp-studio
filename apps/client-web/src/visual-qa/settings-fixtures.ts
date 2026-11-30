@@ -6,6 +6,7 @@
  */
 import type { NativeOverview, StudioSettings } from "@ue-mcp-studio/shared";
 import type { Scenario } from "./fixtures";
+import { PLUGIN_UI_SCENARIOS } from "./plugin-ui-fixtures";
 
 /**
  * The instant the harness daemon started, fixed so shots taken minutes apart (the web reference and the
@@ -309,6 +310,7 @@ export const SETTINGS_SCENARIOS: Record<string, Scenario> = {
     get: (p) => (p === "/v1/ext/studio/remote/available" ? { available: false, signedIn: true } : undefined),
   }),
   ...OLD_DATA_SCENARIOS,
+  ...PLUGIN_UI_SCENARIOS,
   "settings-diagnostics": page("Diagnostics: the editor and daemon, and the event log, empty because the harness sends no events", "diagnostics"),
   "settings-diagnostics-events": {
     ...page("Diagnostics: the event log with events, short and long payloads, one opened", "diagnostics"),

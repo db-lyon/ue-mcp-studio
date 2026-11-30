@@ -12,6 +12,8 @@ export interface InstalledPlugin {
   status: "ok" | "missing" | "invalid";
   categories: string[];
   problems: string[];
+  /** What the plugin calls itself (ue-mcp#1963); the row shows `name` when absent. */
+  displayName?: string | null;
 }
 
 /** A plugin the registry publishes, from GET /v1/plugins/catalog. */

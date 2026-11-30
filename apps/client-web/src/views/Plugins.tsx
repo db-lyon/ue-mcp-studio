@@ -1,8 +1,25 @@
 import { useEffect, useMemo, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { catalogDetails, isInstalled, searchCatalog, REMOTE_PLUGINS_NOTE, type CatalogPlugin, type InstalledPlugin, type PluginCommandResult } from "@ue-mcp-studio/client-core";
+import {
+  catalogDetails,
+  isInstalled,
+  searchCatalog,
+  pluginLabel,
+  pluginRowButtons,
+  pluginUiSupported,
+  PLUGIN_ROW_ICONS,
+  PLUGIN_UI_CHANGED,
+  PLUGIN_UI_COPY,
+  REMOTE_PLUGINS_NOTE,
+  type CatalogPlugin,
+  type InstalledPlugin,
+  type PluginButton,
+  type PluginCommandResult,
+  type PluginUiListing,
+} from "@ue-mcp-studio/client-core";
 import { ApiError, api } from "../api";
+import { PluginViewDialog } from "./PluginViewDialog";
 import { onRemotePage } from "../connection";
 import { inEditor, native } from "../native";
 import type { DaemonState } from "../state";
@@ -51,6 +68,15 @@ export function PluginsView({ daemon, remote = onRemotePage() }: { daemon: Daemo
   const [working, setWorking] = useState<string | null>(null);
   const [last, setLast] = useState<{ what: string; result: PluginCommandResult } | null>(null);
   const [pending, setPending] = useState(false);
+  // Plugins' own buttons and views (feature "plugins.ui"). A paired browser cannot reach the computer's sandbox origin, so it has none.
+  const uiOn = !remote && pluginUiSupported(daemon.health);
+  const [ui, setUi] = useState<PluginUiListing | null>(null);
+  const [viewing, setViewing] = useState<{ plugin: string; button: PluginButton } | null>(null);
+  const uiChanges = daemon.events.filter((e) => e.type === PLUGIN_UI_CHANGED).length;
+  useEffect(() => {
+    if (!uiOn) return setUi(null);
+    api.pluginUi.list().then(setUi, () => setUi(null));
+  }, [uiOn, uiChanges]);
 
   const load = () => {
     api.plugins().then((r) => setInstalled(r.plugins), (e: Error) => {
@@ -122,14 +148,17 @@ export function PluginsView({ daemon, remote = onRemotePage() }: { daemon: Daemo
         {installed?.length === 0 && <p className="muted">No plugins in this project yet. Browse the catalog below.</p>}
         {installed?.map((p) => (
           <div key={p.name} className="plugin-row">
-            <strong>{p.name}</strong>
+            <strong title={p.displayName ? p.name : undefined}>{pluginLabel(p)}</strong>
             <span className="dim small">{p.version ?? "not installed"}{p.pinned ? `, pinned ${p.pinned}` : ""}</span>
             <span className={`pill ${p.status === "ok" ? "ok" : "bad"}`}>{p.status}</span>
             {p.categories.length > 0 && <span className="dim small">adds {p.categories.join(", ")}</span>}
             <span className="spacer" />
+            {pluginRowButtons(ui, p.name).map((b) => (
+              <button key={b.id} className="plugin-ui-button" onClick={() => setViewing({ plugin: pluginLabel(p), button: b })}>{b.label}</button>
+            ))}
             {!remote && (
               <>
-                <button disabled={!!working} onClick={() => act(`Update ${p.name}`, () => api.updatePlugin(p.name))}>Update</button>
+                <IconButton label={PLUGIN_UI_COPY.update} icon={PLUGIN_ROW_ICONS.update} busy={working === `Update ${p.name}`} disabled={!!working} onClick={() => act(`Update ${p.name}`, () => api.updatePlugin(p.name))} />
                 <RemoveButton disabled={!!working} onRemove={() => act(`Remove ${p.name}`, () => api.uninstallPlugin(p.name))} />
               </>
             )}
@@ -181,7 +210,19 @@ export function PluginsView({ daemon, remote = onRemotePage() }: { daemon: Daemo
           })}
         </div>
       </section>
+      {viewing && <PluginViewDialog plugin={viewing.plugin} button={viewing.button} proxy={ui?.proxy ?? null} onClose={() => setViewing(null)} />}
     </div>
+  );
+}
+
+/** An icon-only button: its label is the tooltip and the accessible name; busy shows while its action runs. */
+function IconButton({ label, icon, disabled, busy = false, onClick }: { label: string; icon: string; disabled?: boolean; busy?: boolean; onClick: () => void }) {
+  return (
+    <button className={`icon-button plugin-row-icon ${busy ? "busy" : ""}`} title={label} aria-label={label} aria-busy={busy || undefined} disabled={disabled} onClick={onClick}>
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d={icon} />
+      </svg>
+    </button>
   );
 }
 
@@ -189,8 +230,8 @@ export function PluginsView({ daemon, remote = onRemotePage() }: { daemon: Daemo
 function RemoveButton({ disabled, onRemove }: { disabled: boolean; onRemove: () => void }) {
   const [confirm, setConfirm] = useState(false);
   return confirm ? (
-    <button className="danger-button" disabled={disabled} onClick={() => { setConfirm(false); onRemove(); }} onBlur={() => setConfirm(false)}>Remove for good</button>
+    <button className="danger-button" disabled={disabled} onClick={() => { setConfirm(false); onRemove(); }} onBlur={() => setConfirm(false)}>{PLUGIN_UI_COPY.removeConfirm}</button>
   ) : (
-    <button disabled={disabled} onClick={() => setConfirm(true)}>Remove</button>
+    <IconButton label={PLUGIN_UI_COPY.remove} icon={PLUGIN_ROW_ICONS.remove} disabled={disabled} onClick={() => setConfirm(true)} />
   );
 }

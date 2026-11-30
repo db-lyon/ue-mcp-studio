@@ -153,6 +153,20 @@ describe("remotePath", () => {
     ]) expect(remotePath(m, p), `${m} ${p}`).toBeNull();
   });
 
+  it("lets a paired client open a plugin's own views and send their calls, which core holds to that plugin", () => {
+    expect(remotePath("GET", "/v1/plugins/ui")).toBe("/v1/plugins/ui");
+    expect(remotePath("GET", "/v1/plugins/ui/view?uri=ui%3A%2F%2Fsample%2Fsettings.html")).toBe("/v1/plugins/ui/view?uri=ui%3A%2F%2Fsample%2Fsettings.html");
+    expect(remotePath("POST", "/v1/plugins/ui/call")).toBe("/v1/plugins/ui/call");
+    for (const [m, p] of [
+      ["POST", "/v1/plugins/ui"],
+      ["POST", "/v1/plugins/ui/view"],
+      ["GET", "/v1/plugins/ui/call"],
+      ["PUT", "/v1/plugins/ui/call"],
+      ["GET", "/v1/plugins/ui/x"],
+      ["POST", "/v1/plugins/ui/call/../../install"],
+    ]) expect(remotePath(m, p), `${m} ${p}`).toBeNull();
+  });
+
   it("lets a paired browser read update status and refuses every update, install and channel change", () => {
     expect(remotePath("GET", "/v1/ext/studio/updates")).toBe("/v1/ext/studio/updates");
     expect(remotePath("GET", "/v1/ext/studio/updates/run")).toBe("/v1/ext/studio/updates/run");
