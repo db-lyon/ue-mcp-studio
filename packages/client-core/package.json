@@ -15,5 +15,8 @@
     "@ue-mcp-studio/shared": "*",
     "rehype-raw": "^7.0.0",
     "rehype-sanitize": "^6.0.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "^1.7.5"
   }
 }
