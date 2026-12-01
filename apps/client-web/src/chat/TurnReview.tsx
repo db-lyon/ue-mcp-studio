@@ -18,8 +18,10 @@ import {
   type TimelineMark,
   type TurnReview,
 } from "@ue-mcp-studio/shared";
-import { fileName, nativeTitle, nativeUnavailable, outcomeNote, pictureSides, type PictureSide } from "@ue-mcp-studio/client-core";
+import { fileName, nativeTitle, nativeUnavailable, outcomeNote, pictureSides, reviewOpenTarget, type PictureSide } from "@ue-mcp-studio/client-core";
 import { api } from "../api";
+import { onRemotePage } from "../connection";
+import { openInEditor } from "./AssetLink";
 import { AssetDiffView } from "./AssetDiff";
 import { AssetTile } from "./AssetTile";
 import { DiffView } from "./Diff";
@@ -98,6 +100,15 @@ export function TurnReviewCard({ review: saved }: { review: TurnReview }) {
       (e: Error) => setOpened({ path, text: e.message, bad: true }),
     );
   };
+  /** Open the item itself: an asset in Unreal, a source or config file in its editor. A refusal is said under the item. */
+  const openItem = (it: ReviewItem) => {
+    const target = reviewOpenTarget(it, onRemotePage());
+    if (!target) return;
+    setOpened(null);
+    const said = (text: string | null) => text && setOpened({ path: it.path, text, bad: true });
+    if (target.kind === "asset") void openInEditor(target.path).then(said);
+    else api.openFile(target.path).then(() => undefined, (e: Error) => said(e.message));
+  };
   const revert = (paths: string[], force = false) => run("Reverting", paths, () => api.reviewRevert(sessionId!, review.id, paths, force));
   const undo = (path: string) => run("Undoing", [path], () => api.reviewUndo(sessionId!, review.id, path));
 
@@ -151,6 +162,7 @@ export function TurnReviewCard({ review: saved }: { review: TurnReview }) {
                         it.undo && <button className="small-button" disabled={!!busy} onClick={() => undo(it.path)}>Undo revert</button>
                       ) : (
                         <>
+                          {reviewOpenTarget(it, onRemotePage()) && <button className="small-button" onClick={() => openItem(it)}>Open</button>}
                           {it.state === "pending" && <button className="small-button" disabled={!!busy} onClick={() => keep([it.path])}>Keep</button>}
                           {!it.conflict && <button className="small-button" disabled={!!busy} onClick={() => revert([it.path])}>Revert</button>}
                         </>

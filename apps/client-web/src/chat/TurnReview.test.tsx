@@ -13,10 +13,13 @@ const m = vi.hoisted(() => ({
   timelineRestore: vi.fn(),
   timelineUndo: vi.fn(),
   reviewNativeDiff: vi.fn(),
+  openAsset: vi.fn(),
+  openFile: vi.fn(),
   reviewImageUrl: (name: string) => `/v1/ext/studio/review/images/${name}`,
   reviewThumbnailUrl: (id: string) => `/v1/ext/studio/review/thumbnails/${id}`,
 }));
-vi.mock("../api", () => ({ api: m }));
+vi.mock("../api", () => ({ api: m, ApiError: class ApiError extends Error { constructor(readonly status: number, message: string) { super(message); } } }));
+import { ApiError } from "../api";
 import { ItemDiff, ReviewPanel, TurnReviewCard } from "./TurnReview";
 import { SessionIdContext } from "./attachments";
 import { isFlatPicture, numberStruct } from "./AssetDiff";
@@ -124,6 +127,35 @@ describe("the turn card", () => {
     await act(async () => void fireEvent.click(within(row("Content/BP_Door.uasset")).getByRole("button", { name: "Open in Unreal diff" })));
     expect(m.reviewNativeDiff).toHaveBeenCalledWith("s1", "r1", "Content/BP_Door.uasset");
     expect(within(row("Content/BP_Door.uasset")).getByRole("status").textContent).toBe("Unreal's diff window is open (Diff of BP_Door).");
+  });
+
+  it("opens an asset in Unreal and a config file in its editor, and a deleted item has no Open", async () => {
+    m.openAsset.mockResolvedValue({});
+    m.openFile.mockResolvedValue(undefined);
+    card({ ...REVIEW, items: [...REVIEW.items, { path: "Content/SM_Gone.uasset", status: "deleted", kind: "package", group: "asset", state: "pending", asset: "/Game/SM_Gone.SM_Gone" }] });
+    await act(async () => void fireEvent.click(within(row("Content/BP_Door.uasset")).getByRole("button", { name: "Open" })));
+    expect(m.openAsset).toHaveBeenCalledWith("/Game/BP_Door.BP_Door");
+    await act(async () => void fireEvent.click(within(row("Config/DefaultGame.ini")).getByRole("button", { name: "Open" })));
+    expect(m.openFile).toHaveBeenCalledWith("Config/DefaultGame.ini");
+    expect(within(row("Content/SM_Gone.uasset")).queryByRole("button", { name: "Open" })).toBeNull();
+  });
+
+  it("on a paired device opens assets but not config or source files", () => {
+    (window as unknown as { __studioRemotePage?: boolean }).__studioRemotePage = true;
+    try {
+      card();
+      expect(within(row("Content/BP_Door.uasset")).getByRole("button", { name: "Open" })).toBeTruthy();
+      expect(within(row("Config/DefaultGame.ini")).queryByRole("button", { name: "Open" })).toBeNull();
+    } finally {
+      delete (window as unknown as { __studioRemotePage?: boolean }).__studioRemotePage;
+    }
+  });
+
+  it("says under the item why Open failed", async () => {
+    m.openAsset.mockRejectedValue(new ApiError(503, "The editor is not connected."));
+    card();
+    await act(async () => void fireEvent.click(within(row("Content/BP_Door.uasset")).getByRole("button", { name: "Open" })));
+    expect(within(row("Content/BP_Door.uasset")).getByRole("status").textContent).toBe("The editor is not connected.");
   });
 
   it("shows why Unreal could not open its diff", async () => {
