@@ -51,6 +51,17 @@ describe("TurnReviewCard on a phone", () => {
     expect(within(row(DOOR)).getByRole("button", { name: "Revert" })).toBeTruthy();
   });
 
+  it("opens an asset in Unreal from its Open button, and leaves config files and deleted items without one", async () => {
+    const api = fakeApi();
+    api.openAsset.mockResolvedValue({});
+    const gone = item("Content/SM_Gone.uasset", { status: "deleted", asset: "/Game/SM_Gone.SM_Gone" });
+    card({ ...REVIEW, items: [item(DOOR, { asset: "/Game/Blueprints/BP_DoorComponent.BP_DoorComponent" }), REVIEW.items[1], gone] } as TurnReview, api);
+    await act(async () => void fireEvent.click(within(row(DOOR)).getByRole("button", { name: "Open" })));
+    expect(api.openAsset).toHaveBeenCalledWith("/Game/Blueprints/BP_DoorComponent.BP_DoorComponent");
+    expect(within(row(INI)).queryByRole("button", { name: "Open" })).toBeNull();
+    expect(within(row("Content/SM_Gone.uasset")).queryByRole("button", { name: "Open" })).toBeNull();
+  });
+
   it("does not print the item's summary under its row", () => {
     card(withItem(DOOR, { summary: "8 differences: TG_PlayerStart > CollisionCapsule > Relative Location; and 6 more" }));
     expect(screen.queryByText(/8 differences/)).toBeNull();

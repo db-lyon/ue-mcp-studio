@@ -11,7 +11,8 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, Easing, Image, Pressable, View, type TextStyle, type ViewStyle } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { REVIEW_GROUPS, unifiedLines, type CheckpointChange, type RestoreOutcome, type ReviewItem, type ReviewStatus, type TimelineMark, type TurnReview } from "@ue-mcp-studio/shared";
-import { REVIEW_STATUS, blueprintLines, fileName, markKind, markTime, nativeTitle, nativeUnavailable, openedText, outcomeNote, pictureSides, type PictureSide } from "@ue-mcp-studio/client-core";
+import { REVIEW_STATUS, blueprintLines, fileName, markKind, markTime, nativeTitle, nativeUnavailable, openedText, outcomeNote, pictureSides, reviewOpenTarget, type PictureSide } from "@ue-mcp-studio/client-core";
+import { openInEditor } from "../../../chat/AssetLink";
 import { useProjectNav } from "../../../nav";
 import { haptic } from "../../../native/haptics";
 import { Banner, buttonFont, Check, font, labelFont, Pill, T, useTheme, type Theme } from "../../../ui";
@@ -248,6 +249,13 @@ export function TurnReviewCard({ review: saved }: { review: TurnReview }) {
       (e: Error) => setOpened({ path, text: e.message, bad: true }),
     );
   };
+  /** Open an asset in Unreal on the computer; a refusal is said under the item. A source or config file opens only from the computer. */
+  const openItem = (it: ReviewItem) => {
+    const target = reviewOpenTarget(it, true);
+    if (!target) return;
+    setOpened(null);
+    void openInEditor(api, target.path).then((text) => text && setOpened({ path: it.path, text, bad: true }));
+  };
   const revert = (paths: string[], force = false) => {
     haptic.warning();
     run("Reverting", paths, () => api.reviewRevert(sessionId!, review.id, paths, force));
@@ -296,6 +304,7 @@ export function TurnReviewCard({ review: saved }: { review: TurnReview }) {
                   confirming={confirming === it.path}
                   onToggle={() => setOpen(open === it.path ? null : it.path)}
                   onNative={() => openNative(it.path)}
+                  onOpen={() => openItem(it)}
                   onKeep={() => keep([it.path])}
                   onRevert={(force) => revert([it.path], force)}
                   onUndo={() => undo(it.path)}
@@ -314,7 +323,7 @@ export function TurnReviewCard({ review: saved }: { review: TurnReview }) {
   );
 }
 
-function Item({ it, open, busy, acting, failed, opened, confirming, onToggle, onNative, onKeep, onRevert, onUndo, onConfirm, diff }: {
+function Item({ it, open, busy, acting, failed, opened, confirming, onToggle, onNative, onOpen, onKeep, onRevert, onUndo, onConfirm, diff }: {
   it: ReviewItem;
   open: boolean;
   busy: boolean;
@@ -324,6 +333,7 @@ function Item({ it, open, busy, acting, failed, opened, confirming, onToggle, on
   confirming: boolean;
   onToggle: () => void;
   onNative: () => void;
+  onOpen: () => void;
   onKeep: () => void;
   onRevert: (force?: boolean) => void;
   onUndo: () => void;
@@ -351,6 +361,7 @@ function Item({ it, open, busy, acting, failed, opened, confirming, onToggle, on
             it.undo ? <SmallButton title="Undo revert" disabled={busy} onPress={onUndo} /> : null
           ) : (
             <>
+              {reviewOpenTarget(it, true) ? <SmallButton title="Open" onPress={onOpen} /> : null}
               {it.state === "pending" ? <SmallButton title="Keep" disabled={busy} onPress={onKeep} /> : null}
               {!it.conflict ? <SmallButton title="Revert" disabled={busy} onPress={() => onRevert()} /> : null}
             </>

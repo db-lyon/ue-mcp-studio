@@ -5,7 +5,7 @@
  * value's CSS colour, which pictures an item shows, and blueprint(diff)'s
  * answer as nested lines.
  */
-import type { AssetDiff, AssetThumbnail, AssetVersion, ReviewItem } from "@ue-mcp-studio/shared";
+import { openableInEditor, type AssetDiff, type AssetThumbnail, type AssetVersion, type ReviewItem } from "@ue-mcp-studio/shared";
 import { assetFamily, type AssetFamily } from "./asset-tile.js";
 
 /** How a diff record reads, from the shared diff tree, so client-core keeps no copy of its own. */
@@ -14,6 +14,18 @@ export { CHANGE_KIND, colorOf, coveredFacts, kindOf, nodeOf, nodeSubtitle, numbe
 export const REVIEW_STATUS: Record<ReviewItem["status"], string> = { added: "Added", modified: "Modified", deleted: "Deleted" };
 
 export const fileName = (p: string): string => p.split("/").pop() || p;
+
+/**
+ * What an item's Open button opens, or null when it has none. A package under
+ * Content opens as an asset in Unreal, from anywhere. Source and config open
+ * in the computer's own editor, so only on the computer, by the file viewer's
+ * rule (OPEN_IN_EDITOR_REMOTE). A deleted item has nothing to open.
+ */
+export function reviewOpenTarget(it: ReviewItem, remote: boolean): { kind: "asset" | "file"; path: string } | null {
+  if (it.status === "deleted") return null;
+  if (it.asset) return { kind: "asset", path: it.asset };
+  return !remote && openableInEditor(it.path) ? { kind: "file", path: it.path } : null;
+}
 
 /** The native diff button's tooltip. */
 export function nativeTitle(it: ReviewItem): string {
