@@ -95,6 +95,8 @@ export interface StoredSession {
   offClaude?: boolean;
   /** The user edited a message and the conversation was cut back to it; the next Claude session starts quietly. */
   rewound?: boolean;
+  /** The transcript length when a declined message was last taken out of the conversation: a later decline looks only after it. */
+  declinedAt?: number;
   /** The model and the way it was reached for the last turn. */
   model?: string;
   route?: string | null;

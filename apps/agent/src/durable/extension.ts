@@ -29,6 +29,7 @@ import type { AgentStart, LocalGate, LocalOutcome, ToolDef } from "./protocol.js
 import type { ToolExecution } from "../tools.js";
 import { CHANGING_TOOLS, isLocalTool, runLocal, type LocalToolName } from "../local-tools.js";
 import { needsConsent, type ConsentGate } from "../consent.js";
+import { DECLINED_MARK, isDeclinedStop } from "../declined.js";
 
 /** This extension's version: a newer Studio's daemon installs its own over it. */
 export const EXTENSION_NAME = "studio";
@@ -89,6 +90,7 @@ export function createStudioExtension(kit: Kit, defs: ToolDef[]) {
   });
   // A harness before 0.1.35-beta.35 has no hooks to hand out: it runs the tools alone.
   const hooks = [
+    ...(kit.hook && kit.GenerationTask ? [declineHook(kit)] : []),
     ...(kit.hook && kit.GenerationTask && kit.searches ? [searchHook(kit)] : []),
     ...(local ? [approvalHook(kit)] : []),
     ...(kit.hook && kit.ToolTask ? [consentHook(kit)] : []),
@@ -225,6 +227,23 @@ export function withProviderSearch(api: string, payload: unknown): unknown {
     default:
       return undefined;
   }
+}
+
+/**
+ * A reply the provider's filter declined is marked as such, whatever words the
+ * provider gave it (Anthropic's explanation, Gemini's finish reason), so the
+ * daemon tells it from any other failed request by the mark alone.
+ */
+export function markDeclined(message: { stopReason: string; rawStopReason?: string; errorMessage?: string }): void {
+  if (message.stopReason !== "error" || !isDeclinedStop(message.rawStopReason)) return;
+  if (message.errorMessage?.startsWith(DECLINED_MARK)) return;
+  message.errorMessage = `${DECLINED_MARK} (${message.rawStopReason}): ${message.errorMessage ?? "no reason given"}`;
+}
+
+function declineHook(kit: Kit) {
+  return kit.hook!(kit.GenerationTask!, {
+    afterResponse: (message: { stopReason: string; rawStopReason?: string; errorMessage?: string }) => markDeclined(message),
+  } as never);
 }
 
 /** A request refused because of the search tool, which some keys, accounts and models do not have. */

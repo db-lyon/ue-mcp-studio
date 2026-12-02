@@ -23,6 +23,7 @@ import { transcriptMessages, type PendingTool, type SessionStore, type StoredSes
 import type { MessageParam } from "../providers.js";
 import type { TokenUsage } from "../usage.js";
 import { isContextOverflow } from "../compaction.js";
+import { isDeclined } from "../declined.js";
 import { HarnessClient, type HarnessClientOptions } from "./client.js";
 import type { ConsentGate } from "../consent.js";
 import type { AgentSpec, AgentStart, EntryEvent, HarnessMessage, HarnessRequest, LedgerUsage, LocalGate, LocalOutcome, UserContent } from "./protocol.js";
@@ -70,6 +71,8 @@ export interface DurableHooks {
   replyEnded(s: StoredSession, error: string | null): void;
   /** A reply ended because the API refused a file: the file is replaced by a note and the message sent again. False when that does not apply. */
   resendWithoutRefused(s: StoredSession, why: string): Promise<boolean>;
+  /** A reply the provider declined: the message that started it is taken out of the conversation. Answers why it ended and the way on. */
+  declined(s: StoredSession, detail: string): Promise<string>;
   replying: Set<string>;
   active: Map<string, AbortController>;
   refreshFree(s: StoredSession): void;
@@ -615,6 +618,14 @@ export class DurableTurns {
     if (!wasReplying && s.status !== "running" && s.status !== "waiting") return;
     const f = m.failure;
     const error = f && f.reason !== "aborted" ? replyFailure(f.reason, f.detail) : null;
+    if (error && f && isDeclined(f.detail)) {
+      // Sent again, the same conversation is declined the same way: the message that started the reply is taken out of it.
+      void this.h.declined(s, f.detail ?? "").then(
+        (text) => this.h.replyEnded(s, text),
+        () => this.h.replyEnded(s, error),
+      );
+      return;
+    }
     if (error && f) {
       // A file the API refused would fail every later turn the same way: it is replaced and the message goes again.
       void this.h.resendWithoutRefused(s, `${f.reason} ${f.detail ?? ""}`).then(

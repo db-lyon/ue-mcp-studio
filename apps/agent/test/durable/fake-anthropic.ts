@@ -24,6 +24,8 @@ export interface FakeTurn {
   /** Refuse the request with this HTTP status (a 400 is not retried) and `error` as its message. */
   status?: number;
   error?: string;
+  /** Decline as a safety classifier does: HTTP 200, stop_reason "refusal", with these stop_details. */
+  refusal?: { category: string | null; explanation?: string | null };
 }
 
 export interface FakeAnthropic {
@@ -114,7 +116,8 @@ export async function startFakeAnthropic(script: (req: { toolResults: number; sy
       await send({ type: "content_block_delta", index, delta: { type: "input_json_delta", partial_json: JSON.stringify(turn.tool.input) } });
       await send({ type: "content_block_stop", index });
     }
-    await send({ type: "message_delta", delta: { stop_reason: turn.tool ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 20 } });
+    const stop = turn.refusal ? { stop_reason: "refusal", stop_details: { type: "refusal", ...turn.refusal } } : { stop_reason: turn.tool ? "tool_use" : "end_turn" };
+    await send({ type: "message_delta", delta: { ...stop, stop_sequence: null }, usage: { output_tokens: 20 } });
     await send({ type: "message_stop" });
     res.end();
   });
