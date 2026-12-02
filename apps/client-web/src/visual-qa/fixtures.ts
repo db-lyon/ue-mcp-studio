@@ -395,7 +395,7 @@ function withApprovals(): SessionDetail {
  * the package list as a table with each row's tick, and the buttons. `blocks`
  * false is a ue-mcp from before it read the structure, with the flat text only.
  */
-function saveContentDialog(state: "asking" | "agent", blocks = true): EditorDialog {
+function saveContentDialog(state: "asking" | "agent" | "held", blocks = true, form = false): EditorDialog {
   const now = Date.now();
   const rows = [
     ["L_FightArena", "/Game/Maps/Test/L_FightArena", "/Script/Engine.World"],
@@ -419,16 +419,27 @@ function saveContentDialog(state: "asking" | "agent", blocks = true): EditorDial
         { type: "table" as const, columns: ["Asset", "File", "Type"], rows, checked: rows.map((_, i) => i !== 2), items: rows.map((_, i) => i + 1) },
       ],
     } : {}),
-    mode: state === "agent" ? "auto" : "interactive",
+    ...(form ? {
+      form: {
+        tables: [{ columns: ["Asset", "File", "Type"], rows: rows.map((cells, i) => ({ id: cells.join(" | "), cells, checked: i !== 2, enabled: true })) }],
+        checkboxes: [],
+        textFields: [],
+        combos: [],
+      },
+    } : {}),
+    ...(state === "held" ? { agentSet: [{ row: rows[1].join(" | "), checked: false }] } : {}),
+    mode: state === "asking" ? "interactive" : "auto",
     openedAt: now - 20_000,
     sessionId: SESSION_ID,
     toolUseId: "a-stop",
     parent: null,
     call: "editor.stop_editor",
     asking: state === "asking" ? { since: now - 20_000, minHumanMs: 0, policy: { kind: "agent", minutes: 5 }, deadline: now + 280_000, safeButton: "Cancel" } : null,
-    held: null,
+    held: state === "held" ? { button: "Don't Save", until: now + 600_000 } : null,
     outcome: null,
-    steps: state === "asking" ? [{ at: now - 25_000, text: "Opened" }, { at: now - 20_000, text: "Asked you" }] : [{ at: now - 20_000, text: "Opened" }],
+    steps: state === "asking" ? [{ at: now - 25_000, text: "Opened" }, { at: now - 20_000, text: "Asked you" }]
+      : state === "held" ? [{ at: now - 20_000, text: "Opened" }, { at: now - 2_000, text: "Decision: Don't Save (agent)" }]
+      : [{ at: now - 20_000, text: "Opened" }],
   };
 }
 
@@ -776,6 +787,8 @@ export const SCENARIOS: Record<string, Scenario> = {
   "dialog-save-content": dialogScene("The Save Content prompt put to you: the caption, the packages as a table you tick, and the dialog's own buttons once", saveContentDialog("asking")),
   "dialog-save-content-agent": dialogScene("The Save Content prompt while the agent decides: the table's ticks read only, Answer it yourself", saveContentDialog("agent")),
   "dialog-save-content-flat": dialogScene("The Save Content prompt from a ue-mcp that sends no structure: its text, without the button labels, and the rows to tick", saveContentDialog("asking", false)),
+  "dialog-save-content-form": dialogScene("The Save Content prompt from a ue-mcp that reports its form: the packages as a table with a tick per row, and only Save Selected, Don't Save and Cancel", saveContentDialog("asking", true, true)),
+  "dialog-save-content-form-held": dialogScene("The agent's Don't Save held for its countdown, with the row it unticked shown on the table and in a line under it", saveContentDialog("held", true, true)),
   "dialog-native-gpu": dialogScene("The editor's GPU device lost: the native Windows box above every view, what it means, its OK, and the GPU state from the editor log", gpuCrashDialog()),
   "dialog-native-gpu-details": { ...dialogScene("The GPU device-lost card with the editor log lines opened", gpuCrashDialog()), clicks: [".dialog-details summary"] },
   "queue-running": { title: "Three messages queued behind a running turn: Send now, Edit and Remove on each row", hash: `#/chat/${SESSION_ID}`, session: withQueue("running") },
