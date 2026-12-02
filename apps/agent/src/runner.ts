@@ -22,6 +22,7 @@ import type { ContentBlock, ModelProvider, ModelTurn, MessageParam, WebSearchRec
 import { promptTokens, usageTokens, type TokenUsage } from "./usage.js";
 import { DEFAULT_SESSION_TITLE, SessionStore, hasConversation, transcriptMessages, type PendingTool, type StoredContext, type StoredSession } from "./sessions.js";
 import { dropRejectedBlocks, isRejectedContent } from "./rejected-content.js";
+import { DECLINED_NOTE, declinedEntry, declinedFrom, declinedMessage, dropDeclined } from "./declined.js";
 import { compactedMessages, conversationText, estimateMessagesTokens, isCompactedSummary, isContextOverflow, summaryInstruction, summaryRequest } from "./compaction.js";
 import type { QueuedMessage, ReplyImageInfo } from "@ue-mcp-studio/shared";
 import type { CardEntry, CardPost } from "@ue-mcp-studio/extension-api";
@@ -589,6 +590,7 @@ export class AgentRunner {
       canon: (name, input) => this.surface().canon(name, input),
       replyEnded: (s, error) => this.replyEnded(s, error),
       resendWithoutRefused: (s, why) => this.resendWithoutRefused(s, why),
+      declined: (s, detail) => this.declined(s, detail),
       replying: this.replying,
       active: this.active,
       refreshFree: (s) => this.refreshFree(s),
@@ -1040,6 +1042,35 @@ export class AgentRunner {
     s.messages.pop();
     await this.reply(s, typeof last.content === "string" ? [{ type: "text", text: last.content }] : [...(last.content as unknown[])]);
     return true;
+  }
+
+  /**
+   * The provider declined the main agent's reply, on any route. The same conversation sent again would be declined
+   * the same way, so the user's message that started the reply is taken out of what the model sees, with the reply
+   * to it, as an edit cuts back; the transcript keeps both. The model is told with the next message. Answers why the
+   * reply ended and the way on.
+   */
+  private async declined(s: StoredSession, detail: string): Promise<string> {
+    const index = declinedFrom(s.transcript, s.turn?.start, s.declinedAt);
+    const at = index === null ? null : this.forkPoint(s, index);
+    let cut = false;
+    if (at) {
+      if (s.durable) {
+        // The harness holds the conversation: the next reply goes on in a fork of it from just before the message.
+        cut = !!(await this.durable?.forkTo(s, s, at.text, at.fromEnd).catch(() => false));
+        // Failing that, Studio rebuilds its own copy and cuts that.
+        if (!cut) await this.durable?.release(s, "transcript");
+      }
+      if (!cut) cut = dropDeclined(s.messages, at.text);
+    }
+    if (cut) {
+      s.notes.push(DECLINED_NOTE);
+      this.addEntry(s, { kind: "note", text: declinedEntry(detail), at: now() });
+      s.declinedAt = s.transcript.length;
+    }
+    this.o.host.log.info(`session ${s.id}: the provider declined the reply${cut ? "; the message that started it was taken out of the conversation" : ""}`);
+    this.o.store.save(s);
+    return declinedMessage(detail, cut);
   }
 
   /** Save the session and tell the client an entry or a context changed in place. */
@@ -1627,6 +1658,8 @@ export class AgentRunner {
       ...(attachments.length ? { attachments: attachments.map(({ id, name, type, size }) => ({ id, name, type, size })) } : {}),
     });
     s.turn = { start: s.transcript.length - 1, mutations: 0, targets: [] };
+    // A new turn starts after any message taken out earlier, even one an edit cut the transcript back past.
+    delete s.declinedAt;
     s.draft = "";
     s.error = null;
     this.setStatus(s, "running", null);
@@ -1843,6 +1876,8 @@ export class AgentRunner {
     if (!hasConversation(s) && s.title === DEFAULT_SESSION_TITLE) s.title = shown.slice(0, 60);
     s.transcript.push({ kind: "user", text: shown, at: now() });
     s.turn = { start: s.transcript.length - 1, mutations: 0, targets: [] };
+    // A new turn starts after any message taken out earlier, even one an edit cut the transcript back past.
+    delete s.declinedAt;
     s.draft = "";
     s.error = null;
     const controller = new AbortController();
@@ -3673,7 +3708,7 @@ ${result}`);
         if (text) this.addEntry(s, { kind: "assistant", text, at: now() });
 
         if (turn.stopReason === "refusal") {
-          this.replyEnded(s, `The model declined: ${turn.refusal ?? "no reason given"}`);
+          this.replyEnded(s, await this.declined(s, turn.refusal ?? ""));
           return;
         }
         // A long server-side step (a web search) paused the turn: send it back to go on.
