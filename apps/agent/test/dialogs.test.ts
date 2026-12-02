@@ -510,3 +510,77 @@ describe("a native Windows dialog of the editor (ue-mcp dialogs.native)", () => 
     expect(await broker.answer(broker.state().dialogs[0].id, { answer: "press", button: "OK" })).toMatch(/Update ue-mcp/);
   });
 });
+
+describe("a dialog's form (ue-mcp 1.4.16-beta.17)", () => {
+  const FORM = {
+    tables: [{
+      columns: ["Asset", "File", "Type"],
+      rows: [
+        { id: "L_Test | /Game/L_Test | World", cells: ["L_Test", "/Game/L_Test", "World"], checked: true, enabled: true },
+        { id: "M_A | /Game/M_A | Material", cells: ["M_A", "/Game/M_A", "Material"], checked: true, enabled: true },
+      ],
+    }],
+    checkboxes: [],
+    textFields: [],
+    combos: [],
+  };
+  const SAVE = { editor: "Scratch", title: "Save Content", message: "Save these?", buttons: BUTTONS };
+
+  it("keeps the form a prompt carries, and answers it with content.set beside the button", async () => {
+    const { broker, s } = setup();
+    const answer = broker.prompt(s.id, "editor", "stop_editor", request({ form: FORM, minHumanMs: 0 }));
+    const d = broker.state().dialogs[0];
+    expect(d.form?.tables[0].rows).toHaveLength(2);
+    const set = [{ row: "M_A | /Game/M_A | Material", checked: false }];
+    expect(await broker.answer(d.id, { answer: "press", button: "Save Selected", set })).toBeNull();
+    await expect(answer).resolves.toEqual({ action: "accept", content: { button: "Save Selected", set } });
+  });
+
+  it("takes the form from the events, and presses with set for the user in auto mode", async () => {
+    const { broker, calls, emit } = setup();
+    emit("dialog.opened", { ...SAVE, mode: "auto" });
+    expect(broker.state().dialogs[0].form).toBeUndefined();
+    emit("dialog.updated", { ...SAVE, form: FORM });
+    const d = broker.state().dialogs[0];
+    expect(d.form?.tables[0].columns).toEqual(["Asset", "File", "Type"]);
+    const set = [{ row: "L_Test | /Game/L_Test | World", checked: false }];
+    expect(await broker.answer(d.id, { answer: "press", button: "Save Selected", set })).toBeNull();
+    expect(calls.at(-1)).toMatchObject({ action: "respond_to_dialog", args: { buttonLabel: "Save Selected", set } });
+  });
+
+  it("passes the agent's set through to ue-mcp and shows it on the card", async () => {
+    const { host, broker, calls, emit, s } = setup();
+    emit("dialog.opened", { ...SAVE, mode: "auto", form: FORM });
+    const set = [{ row: "M_A | /Game/M_A | Material", checked: false }];
+    await broker.wrap(host, s.id).callAction("editor", "respond_to_dialog", { buttonLabel: "Save Selected", set });
+    expect(calls.at(-1)).toMatchObject({ action: "respond_to_dialog", args: { buttonLabel: "Save Selected", set } });
+    expect(broker.state().dialogs[0].agentSet).toEqual(set);
+  });
+
+  it("shows the agent's set while its held answer counts down, and the user's override carries their own set", async () => {
+    const { host, broker, calls, emit, s } = setup();
+    emit("dialog.opened", { ...SAVE, mode: "auto", form: FORM });
+    const agentSet = [{ row: "L_Test | /Game/L_Test | World", checked: false }];
+    const press = broker.wrap(host, s.id).callAction("editor", "respond_to_dialog", { buttonLabel: "Don't Save", set: agentSet });
+    const d = broker.state().dialogs[0];
+    expect(d).toMatchObject({ held: { button: "Don't Save" }, agentSet });
+    const mine = [{ row: "M_A | /Game/M_A | Material", checked: false }];
+    expect(await broker.answer(d.id, { answer: "press", button: "Save Selected", set: mine })).toBeNull();
+    await press;
+    expect(calls.at(-1)).toMatchObject({ action: "respond_to_dialog", args: { buttonLabel: "Save Selected", set: mine } });
+  });
+
+  it("ignores a set on a dialog that reports no form, so an older bridge presses as before", async () => {
+    const { broker, calls, emit } = setup();
+    emit("dialog.opened", { ...SAVE, mode: "auto" });
+    await broker.answer(broker.state().dialogs[0].id, { answer: "press", button: "Cancel", set: [{ row: "x", checked: true }] });
+    expect(calls.at(-1)?.args).toEqual({ buttonLabel: "Cancel" });
+  });
+
+  it("reads set from a card's answer, and refuses one that is not a form set", () => {
+    expect(dialogAnswerOf({ answer: "press", button: "Save", set: [{ row: "a", checked: false }, { combo: 0, option: "Yes" }] }))
+      .toEqual({ answer: "press", button: "Save", set: [{ row: "a", checked: false }, { combo: 0, option: "Yes" }] });
+    expect(dialogAnswerOf({ answer: "press", button: "Save", set: [{ row: 3, checked: false }] })).toBeNull();
+    expect(dialogAnswerOf({ answer: "press", button: "Save", set: "row" })).toBeNull();
+  });
+});

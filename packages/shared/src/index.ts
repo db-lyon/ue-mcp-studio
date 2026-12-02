@@ -806,6 +806,66 @@ export type DialogBlock =
   | { type: "paragraph"; text: string }
   | { type: "table"; columns: string[]; rows: string[][]; checked?: Array<boolean | null>; items?: Array<number | null> };
 
+/**
+ * A dialog's input as one form (ue-mcp's DialogForm, from 1.4.16-beta.17,
+ * restated so Studio builds against older releases). `buttons` then holds only
+ * the dialog's answers; what a person fills in before answering is here.
+ *
+ *   tables      each list or tree view: its visible column headings and per
+ *               row an `id`, its cells and `checked` (null without a checkbox).
+ *   checkboxes  each checkbox outside a table, by `id`.
+ *   textFields  each editable text box, by `index`.
+ *   combos      each drop-down picker, by `index`; `options` only where ue-mcp
+ *               could list them without opening the menu.
+ */
+export interface DialogForm {
+  tables: Array<{
+    columns: string[];
+    rows: Array<{ id: string; cells: string[]; checked: boolean | null; enabled: boolean }>;
+  }>;
+  checkboxes: Array<{ id: string; label: string; checked: boolean; enabled: boolean }>;
+  textFields: Array<{ index: number; label: string; value: string; hint?: string; readOnly: boolean; enabled: boolean }>;
+  combos: Array<{ index: number; label: string; value: string; enabled: boolean; optionsReadable?: boolean; options?: string[] }>;
+}
+
+/** One control of a dialog's form to set before its button is pressed (ue-mcp's DialogFormSet). */
+export type DialogFormSet =
+  | { row: string; checked: boolean }
+  | { checkbox: string; checked: boolean }
+  | { textField: number; text: string }
+  | { combo: number; option: string }
+  | { combo: number; optionIndex: number };
+
+/** A list as DialogFormSet entries, or null when any entry is not one. */
+export function dialogFormSetOf(v: unknown): DialogFormSet[] | null {
+  if (!Array.isArray(v)) return null;
+  const out: DialogFormSet[] = [];
+  for (const e of v) {
+    if (typeof e !== "object" || e === null) return null;
+    const r = e as Record<string, unknown>;
+    if (typeof r.row === "string" && typeof r.checked === "boolean") out.push({ row: r.row, checked: r.checked });
+    else if (typeof r.checkbox === "string" && typeof r.checked === "boolean") out.push({ checkbox: r.checkbox, checked: r.checked });
+    else if (typeof r.textField === "number" && typeof r.text === "string") out.push({ textField: r.textField, text: r.text });
+    else if (typeof r.combo === "number" && typeof r.option === "string") out.push({ combo: r.combo, option: r.option });
+    else if (typeof r.combo === "number" && typeof r.optionIndex === "number") out.push({ combo: r.combo, optionIndex: r.optionIndex });
+    else return null;
+  }
+  return out;
+}
+
+/** A form as ue-mcp reports it, or undefined when the value is not one: an object holding at least its tables and checkboxes. */
+export function dialogFormOf(v: unknown): DialogForm | undefined {
+  if (typeof v !== "object" || v === null) return undefined;
+  const f = v as Record<string, unknown>;
+  if (!Array.isArray(f.tables) || !Array.isArray(f.checkboxes)) return undefined;
+  return {
+    tables: (f.tables as DialogForm["tables"]).filter((t) => t && Array.isArray(t.columns) && Array.isArray(t.rows)),
+    checkboxes: f.checkboxes as DialogForm["checkboxes"],
+    textFields: Array.isArray(f.textFields) ? (f.textFields as DialogForm["textFields"]) : [],
+    combos: Array.isArray(f.combos) ? (f.combos as DialogForm["combos"]) : [],
+  };
+}
+
 /** What ue-mcp says about a native dialog: its window, process, kind, what it means, and log lines that explain it. */
 export interface NativeDialogFacts {
   hwnd: string;
@@ -842,6 +902,14 @@ export interface EditorDialog {
    * ue-mcp or plugin that predates it, and then `message` is the body.
    */
   blocks?: DialogBlock[];
+  /**
+   * What the dialog asks a person to fill in before answering: its tables'
+   * rows with their ticks, its checkboxes, text fields and pickers. Absent
+   * from a ue-mcp before 1.4.16-beta.17, and then `items` are the rows.
+   */
+  form?: DialogForm;
+  /** What the agent's answer set on the form, as it sent it with its button. */
+  agentSet?: DialogFormSet[];
   /**
    * A native Windows dialog of the editor process (a GPU device loss, an
    * assert box, a startup prompt), which ue-mcp reads from outside the editor
@@ -893,7 +961,8 @@ export interface DialogsState {
 
 /** POST /v1/ext/studio/dialogs/:id */
 export type DialogAnswer =
-  | { answer: "press"; button: string; items?: Array<{ index: number; checked: boolean }> }
+  /** `set` changes the dialog's form with the press, when it reports one; `items` ticks rows of a dialog that does not. */
+  | { answer: "press"; button: string; items?: Array<{ index: number; checked: boolean }>; set?: DialogFormSet[] }
   | { answer: "delegate" }
   | { answer: "release" };
 
