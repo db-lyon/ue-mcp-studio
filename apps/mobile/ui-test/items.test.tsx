@@ -208,6 +208,72 @@ describe("DialogCard: the body as ue-mcp read it (#1891)", () => {
   });
 });
 
+describe("DialogCard: a dialog with a form (ue-mcp 1.4.16-beta.17)", () => {
+  const ROW_A = "L_Test | /Game/L_Test | /Script/Engine.World";
+  const ROW_B = "M_A | /Game/M_A | /Script/Engine.Material";
+  const form = {
+    tables: [{
+      columns: ["Asset", "File", "Type"],
+      rows: [
+        { id: ROW_A, cells: ["L_Test", "/Game/L_Test", "/Script/Engine.World"], checked: true, enabled: true },
+        { id: ROW_B, cells: ["M_A", "/Game/M_A", "/Script/Engine.Material"], checked: true, enabled: true },
+      ],
+    }],
+    checkboxes: [{ id: "Remember", label: "Remember", checked: false, enabled: true }],
+    textFields: [{ index: 0, label: "Name", value: "Door", readOnly: false, enabled: true }],
+    combos: [],
+  };
+  const save = {
+    id: "d1", sessionId: "s1", title: "Save Content", editor: "UnrealEditor", openedAt: at, held: null, steps: [], outcome: null,
+    message: "Select Content to Save", buttons: ["Save Selected", "Don't Save", "Cancel"], mode: "interactive",
+    asking: { since: now, minHumanMs: 0, deadline: null, policy: { kind: "wait" } },
+    blocks: [
+      { type: "paragraph", text: "Select Content to Save" },
+      { type: "table", columns: ["Asset", "File", "Type"], rows: [["L_Test", "/Game/L_Test", "/Script/Engine.World"], ["M_A", "/Game/M_A", "/Script/Engine.Material"]], checked: [true, true] },
+    ],
+    form,
+  } as unknown as EditorDialog;
+
+  it("draws the table with its headings and a checkbox per row, and only the dialog's own buttons", () => {
+    renderInProject(<DialogCard dialog={save} now={now} />);
+    for (const text of ["Select Content to Save", "Asset", "File", "Type", "L_Test", "/Game/L_Test", "M_A"]) expect(screen.getAllByText(text)).toHaveLength(1);
+    expect(screen.getByLabelText("Select L_Test").querySelector("polyline")).toBeTruthy();
+    expect(screen.getByLabelText("Select M_A")).toBeTruthy();
+    expect(screen.queryByText(/instead/)).toBeNull();
+    for (const b of ["Save Selected", "Don't Save", "Cancel", "Let the agent decide"]) expect(screen.getByText(b)).toBeTruthy();
+  });
+
+  it("sends what was changed as set, with the button pressed", async () => {
+    const api = fakeApi();
+    api.answerDialog.mockResolvedValue({});
+    renderInProject(<DialogCard dialog={save} now={now} />, api);
+    fireEvent.click(screen.getByLabelText("Select M_A"));
+    fireEvent.click(screen.getByLabelText("Remember"));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Gate" } });
+    fireEvent.click(screen.getByText("Save Selected"));
+    await settle();
+    expect(api.answerDialog).toHaveBeenCalledWith("d1", {
+      answer: "press",
+      button: "Save Selected",
+      set: [{ row: ROW_B, checked: false }, { checkbox: "Remember", checked: true }, { textField: 0, text: "Gate" }],
+    });
+  });
+
+  it("shows what the agent ticked while its answer counts down, and an override sends the card's ticks", async () => {
+    const api = fakeApi();
+    api.answerDialog.mockResolvedValue({});
+    const held = { ...save, mode: "auto", asking: null, held: { button: "Don't Save", until: now + 5000 }, agentSet: [{ row: ROW_A, checked: false }], steps: [{ at, text: "Decision: Don't Save (agent)" }] } as unknown as EditorDialog;
+    renderInProject(<DialogCard dialog={held} now={now} />, api);
+    expect(screen.getByText("Agent's changes: L_Test unticked")).toBeTruthy();
+    expect(screen.getByLabelText("Select L_Test").querySelector("polyline")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Select L_Test"));
+    fireEvent.click(screen.getByLabelText("Select M_A"));
+    fireEvent.click(screen.getByText("Save Selected instead"));
+    await settle();
+    expect(api.answerDialog).toHaveBeenCalledWith("d1", { answer: "press", button: "Save Selected", set: [{ row: ROW_B, checked: false }] });
+  });
+});
+
 describe("Forms", () => {
   it("a yes or no, a choice and a number; Decline sends decline", async () => {
     const api = fakeApi();

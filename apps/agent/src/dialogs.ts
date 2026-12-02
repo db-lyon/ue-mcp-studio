@@ -16,16 +16,24 @@
  *   the agent      in auto mode the agent presses with respond_to_dialog; an
  *                  answer that discards work is held for a countdown the user
  *                  can override.
+ *
+ * A dialog that reports a form (its table rows, checkboxes, text fields and
+ * pickers) is answered with `set` beside the button, from the card and from
+ * the agent alike.
  */
 import * as crypto from "node:crypto";
 import type { ActionResult } from "ue-mcp/daemon";
 import { type ElicitParams, type ElicitResult, type FormBroker } from "./forms.js";
 import {
   DESTRUCTIVE_HOLD_SECONDS,
+  dialogFormOf,
+  dialogFormSetOf,
   isDestructiveAnswer,
   safeButton,
   type DialogAnswer,
   type DialogBlock,
+  type DialogForm,
+  type DialogFormSet,
   type DialogPolicy,
   type DialogsState,
   type EditorDialog,
@@ -46,6 +54,8 @@ export interface DialogPromptRequest {
     items?: Array<{ index: number; label: string; cells: string[]; checked: boolean }>;
     /** The body as paragraphs and tables, from a ue-mcp after 1.4.14-beta.1. */
     blocks?: DialogBlock[];
+    /** The dialog's input controls, from a ue-mcp after 1.4.16-beta.16; answered with `content.set`. */
+    form?: DialogForm;
     /** A native Windows dialog of the editor process, from a ue-mcp after 1.4.14-beta.3. */
     native?: NativeDialogFacts;
     subject: string;
@@ -53,7 +63,7 @@ export interface DialogPromptRequest {
   };
 }
 export type DialogPromptResult =
-  | { action: "accept"; content: Record<string, string | number | boolean | string[]> }
+  | { action: "accept"; content: Record<string, string | number | boolean | string[] | DialogFormSet[]> }
   | { action: "decline" | "cancel" | "delegate" };
 export interface CallOptions {
   dialogPrompt?: (request: DialogPromptRequest) => Promise<DialogPromptResult>;
@@ -104,6 +114,14 @@ function nativeOf(v: unknown): NativeDialogFacts | undefined {
 
 type Timer = ReturnType<typeof setTimeout>;
 
+/** How a held press ends: the agent's own button, or the user's override with what they ticked. */
+interface Decided {
+  button: string;
+  by: "agent" | "you";
+  items?: Array<{ index: number; checked: boolean }>;
+  set?: DialogFormSet[];
+}
+
 interface Live {
   view: EditorDialog;
   key: string;
@@ -111,7 +129,7 @@ interface Live {
   resolve?: (r: DialogPromptResult) => void;
   policyTimer?: Timer;
   /** Answers a held destructive press: the agent's button, a user's override, or nothing when it closed. */
-  hold?: { release: (r: { button: string; by: "agent" | "you" } | null) => void; timer: Timer };
+  hold?: { release: (r: Decided | null) => void; timer: Timer };
   /** The next press reported was Studio's, on the user's behalf. */
   pressedForUser?: string;
   /** Whether it has a line in a session's transcript yet. */
@@ -144,6 +162,11 @@ export function stepLine(event: string, button: string | null, by: StepBy): stri
 /** Which on-screen dialog a record is: the same rule ue-mcp's events follow. */
 function keyOf(editor: string, title: string, buttons: string[]): string {
   return `${editor} :: ${title} :: ${buttons.join(" | ")}`;
+}
+
+/** respond_to_dialog's arguments for a press: the button, with the rows ticked or the form set when there are any. */
+function pressArgs(button: string, items?: Array<{ index: number; checked: boolean }>, set?: DialogFormSet[]): Record<string, unknown> {
+  return { buttonLabel: button, ...(set && set.length > 0 ? { set } : items ? { items } : {}) };
 }
 
 function text(r: ActionResult): string {
@@ -240,7 +263,7 @@ export class DialogBroker {
   /** ue-mcp asks Studio about a dialog one of this session's calls met. */
   prompt(sessionId: string, category: string, action: string, req: DialogPromptRequest): Promise<DialogPromptResult> {
     const d = req.dialog;
-    const l = this.recordFor(d.editor, d.title, d.buttons, { message: d.message, items: d.items, blocks: d.blocks, native: nativeOf(d.native), mode: "interactive" });
+    const l = this.recordFor(d.editor, d.title, d.buttons, { message: d.message, items: d.items, blocks: d.blocks, form: dialogFormOf(d.form), native: nativeOf(d.native), mode: "interactive" });
     this.attribute(l, sessionId, category, action);
     // A prompt replaces any earlier one for the same dialog: ue-mcp asks once per dialog.
     l.resolve?.({ action: "cancel" });
@@ -321,9 +344,12 @@ export class DialogBroker {
 
     if (!l.view.buttons.includes(a.button)) return `The dialog has no button "${a.button}".`;
 
+    // Only a dialog that reported a form takes a set; an empty one changes nothing.
+    const set = l.view.form && a.set && a.set.length > 0 ? a.set : undefined;
+
     // An override of the agent's held press.
     if (l.hold) {
-      l.hold.release({ button: a.button, by: "you" });
+      l.hold.release({ button: a.button, by: "you", ...(a.items ? { items: a.items } : {}), ...(set ? { set } : {}) });
       return null;
     }
 
@@ -332,7 +358,7 @@ export class DialogBroker {
       l.view.outcome = { kind: "pressed", button: a.button, by: "you", at: this.now() };
       l.view.asking = null;
       this.step(l, stepLine("Pressed", a.button, "you"));
-      l.resolve({ action: "accept", content: this.content(l, a.button, a.items) });
+      l.resolve({ action: "accept", content: this.content(l, a.button, a.items, set) });
       this.changed(l);
       return null;
     }
@@ -359,7 +385,7 @@ export class DialogBroker {
     // Not asked about: in auto, or once handed to the agent, the press calls are open, so press it for the user.
     if (l.view.mode === "auto" || l.view.outcome?.kind === "delegated") {
       l.pressedForUser = a.button;
-      const r = await host.callAction("editor", "respond_to_dialog", { buttonLabel: a.button, ...(a.items ? { items: a.items } : {}) });
+      const r = await host.callAction("editor", "respond_to_dialog", pressArgs(a.button, a.items, set));
       if (r.isError) {
         l.pressedForUser = undefined;
         return text(r) || "The editor did not take the press.";
@@ -380,9 +406,17 @@ export class DialogBroker {
     return !!a && this.now() < a.since + a.minHumanMs;
   }
 
-  /** The form's answer: the button, and the rows ticked, in the shape ue-mcp's schema asked for. */
-  private content(l: Live, button: string, items?: Array<{ index: number; checked: boolean }>): Record<string, string | boolean | string[]> {
-    const out: Record<string, string | boolean | string[]> = { button };
+  /**
+   * The prompt's answer: the button, and the rows ticked, in the shape ue-mcp's
+   * schema asked for. A set on the dialog's form replaces the ticks, as ue-mcp
+   * applies it.
+   */
+  private content(l: Live, button: string, items?: Array<{ index: number; checked: boolean }>, set?: DialogFormSet[]): Record<string, string | boolean | string[] | DialogFormSet[]> {
+    const out: Record<string, string | boolean | string[] | DialogFormSet[]> = { button };
+    if (set) {
+      out.set = set;
+      return out;
+    }
     if (!items || !l.view.items) return out;
     const ticked = new Map(items.map((i) => [i.index, i.checked]));
     const checked = (index: number, was: boolean) => ticked.get(index) ?? was;
@@ -397,8 +431,11 @@ export class DialogBroker {
     const l = this.current();
     const label = typeof args.buttonLabel === "string" ? args.buttonLabel
       : typeof args.buttonIndex === "number" && l ? l.view.buttons[args.buttonIndex] ?? "" : "";
+    // What the agent set on the form goes on the card with its decision, and on to ue-mcp unchanged.
+    const agentSet = dialogFormSetOf(args.set);
     if (!label || !isDestructiveAnswer(label)) {
       if (l && label) {
+        if (agentSet && agentSet.length > 0) l.view.agentSet = agentSet;
         this.step(l, stepLine("Decision", label, "agent"));
         this.changed(l);
       }
@@ -407,12 +444,13 @@ export class DialogBroker {
 
     const held = l ?? this.recordFor("", "Editor dialog", [], { message: "", mode: "auto" });
     this.attribute(held, sessionId, "editor", "respond_to_dialog");
+    if (agentSet && agentSet.length > 0) held.view.agentSet = agentSet;
     // Handed to the agent earlier: it is open again until the press lands.
     if (held.view.outcome?.kind === "delegated") held.view.outcome = null;
     held.view.held = { button: label, until: this.now() + this.holdMs };
     // The override window is `held` itself, which the card counts down on this row while it lasts.
     this.step(held, stepLine("Decision", label, "agent"));
-    const decided = await new Promise<{ button: string; by: "agent" | "you" } | null>((resolve) => {
+    const decided = await new Promise<Decided | null>((resolve) => {
       const timer = setTimeout(() => held.hold?.release({ button: label, by: "agent" }), this.holdMs);
       timer.unref?.();
       held.hold = {
@@ -433,7 +471,7 @@ export class DialogBroker {
     }
     if (decided.by === "agent") return host.callAction("editor", "respond_to_dialog", args);
     held.pressedForUser = decided.button;
-    const r = await host.callAction("editor", "respond_to_dialog", { buttonLabel: decided.button });
+    const r = await host.callAction("editor", "respond_to_dialog", pressArgs(decided.button, decided.items, decided.set));
     const note = `The user overrode your choice: "${decided.button}" was pressed instead of "${label}". Do not press "${label}" again.`;
     return { isError: r.isError, content: [{ type: "text", text: note }, ...r.content] };
   }
@@ -451,18 +489,19 @@ export class DialogBroker {
     const blocks = Array.isArray(d.blocks) ? (d.blocks as DialogBlock[]) : undefined;
     const message = typeof d.message === "string" ? d.message : "";
     const native = nativeOf(d.native);
+    const form = dialogFormOf(d.form);
     if (e.type === "dialog.updated") {
-      // The same dialog read again with its rows or blocks, which the first
-      // report (the editor's status file) does not carry.
+      // The same dialog read again with its rows, blocks or form, which the
+      // first report (the editor's status file) may not carry.
       const l = this.live.get(key);
       if (!l) return;
-      this.recordFor(editor, title, buttons, { message, items, blocks, native, mode: null });
+      this.recordFor(editor, title, buttons, { message, items, blocks, form, native, mode: null });
       this.changed(l);
       return;
     }
     if (e.type === "dialog.opened") {
       const mode = d.mode === "auto" || d.mode === "interactive" || d.mode === "defer" ? d.mode : null;
-      const l = this.recordFor(editor, title, buttons, { message, items, blocks, native, mode });
+      const l = this.recordFor(editor, title, buttons, { message, items, blocks, form, native, mode });
       if (l.view.steps.length === 0) {
         // Who answers it is the live status line's to say.
         this.step(l, "Opened");
@@ -524,7 +563,7 @@ export class DialogBroker {
     editor: string,
     title: string,
     buttons: string[],
-    rest: { message: string; items?: EditorDialog["items"]; blocks?: DialogBlock[]; native?: NativeDialogFacts; mode: EditorDialog["mode"] },
+    rest: { message: string; items?: EditorDialog["items"]; blocks?: DialogBlock[]; form?: DialogForm; native?: NativeDialogFacts; mode: EditorDialog["mode"] },
   ): Live {
     const key = keyOf(editor, title, buttons);
     const existing = this.live.get(key);
@@ -532,6 +571,7 @@ export class DialogBroker {
       if (rest.message) existing.view.message = rest.message;
       if (rest.items) existing.view.items = rest.items;
       if (rest.blocks) existing.view.blocks = rest.blocks;
+      if (rest.form) existing.view.form = rest.form;
       if (rest.native) existing.view.native = rest.native;
       if (rest.mode && existing.view.mode === null) existing.view.mode = rest.mode;
       return existing;
@@ -547,6 +587,7 @@ export class DialogBroker {
         buttons,
         ...(rest.items ? { items: rest.items } : {}),
         ...(rest.blocks ? { blocks: rest.blocks } : {}),
+        ...(rest.form ? { form: rest.form } : {}),
         ...(rest.native ? { native: rest.native } : {}),
         mode: rest.mode,
         openedAt: this.now(),

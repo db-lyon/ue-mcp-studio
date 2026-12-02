@@ -62,6 +62,8 @@ export const PARITY: Record<string, ParityEntry> = {
   "dialog-save-content": {owner: "chat"},
   "dialog-save-content-agent": {owner: "chat"},
   "dialog-save-content-flat": {owner: "chat"},
+  "dialog-save-content-form": {owner: "chat"},
+  "dialog-save-content-form-held": {owner: "chat"},
   "dialog-native-gpu": {owner: "chat"},
   "dialog-native-gpu-details": {owner: "chat", clicks: ["From the editor log"]},
   "queue-running": {owner: "chat"},

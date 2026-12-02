@@ -1158,6 +1158,8 @@ pre.diff .hunk { color: var(--accent-hi); display: block; }
 .native-dialog-banner .approval.card.dialog-card.gpu-crash { border-color: var(--bad); }
 .dialog-summary { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .dialog-after { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.dialog-fields { gap: 8px; margin-top: 0; }
+.dialog-agent-set { margin: 0; color: var(--accent); overflow-wrap: anywhere; }
 .dialog-details summary { cursor: pointer; color: var(--muted); }
 .dialog-details pre { margin: 6px 0 0; max-height: 24vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
 

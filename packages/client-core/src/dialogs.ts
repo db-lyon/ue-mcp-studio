@@ -3,7 +3,7 @@
  * the transcript say about who decides right now, and when the card may be
  * answered.
  */
-import type { DialogBlock, EditorDialog } from "@ue-mcp-studio/shared";
+import { dialogFormOf, type DialogBlock, type DialogForm, type DialogFormSet, type EditorDialog } from "@ue-mcp-studio/shared";
 
 type Item = NonNullable<EditorDialog["items"]>[number];
 type Table = Extract<DialogBlock, { type: "table" }>;
@@ -79,8 +79,190 @@ export function rowCheck(d: EditorDialog, t: Table, row: number): { checked: boo
  * table already shows each row's checkbox: the same rows twice is noise.
  */
 export function itemListShown(d: EditorDialog): boolean {
+  if (dialogForm(d)) return false;
   const body = dialogBody(d);
   return body.kind === "text" || !body.blocks.some((b) => b.type === "table" && tableHasChecks(b));
+}
+
+// ── The dialog's form (ue-mcp 1.4.16-beta.17 and later) ───────────────
+
+export type FormTable = DialogForm["tables"][number];
+export type FormRow = FormTable["rows"][number];
+export type FormCheckbox = DialogForm["checkboxes"][number];
+export type FormTextField = DialogForm["textFields"][number];
+export type FormCombo = DialogForm["combos"][number];
+
+/**
+ * The dialog's form, when ue-mcp reported one. A card that has it draws its
+ * tables, checkboxes, text fields and pickers and answers with `set`; without
+ * it, the card draws `blocks` and ticks `items` as before.
+ */
+export function dialogForm(d: EditorDialog): DialogForm | null {
+  return d.native ? null : dialogFormOf(d.form) ?? null;
+}
+
+/** What the person changed on the card's form, by row id, checkbox id, text field index and picker index. */
+export interface FormEdits {
+  rows: Record<string, boolean>;
+  checkboxes: Record<string, boolean>;
+  textFields: Record<number, string>;
+  combos: Record<number, string>;
+}
+
+export const NO_FORM_EDITS: FormEdits = { rows: {}, checkboxes: {}, textFields: {}, combos: {} };
+
+/** The agent's set as edits, so the card shows what it chose while its answer waits. */
+function agentEdits(d: EditorDialog): FormEdits {
+  const out: FormEdits = { rows: {}, checkboxes: {}, textFields: {}, combos: {} };
+  const form = dialogForm(d);
+  for (const s of d.agentSet ?? []) {
+    if ("row" in s) out.rows[s.row] = s.checked;
+    else if ("checkbox" in s) out.checkboxes[s.checkbox] = s.checked;
+    else if ("textField" in s) out.textFields[s.textField] = s.text;
+    else if ("option" in s) out.combos[s.combo] = s.option;
+    else {
+      const option = form?.combos.find((c) => c.index === s.combo)?.options?.[s.optionIndex];
+      if (option !== undefined) out.combos[s.combo] = option;
+    }
+  }
+  return out;
+}
+
+/** A row's tick as the card shows it: the person's change, else the agent's, else the dialog's. Null for a row without a checkbox. */
+export function rowTicked(d: EditorDialog, edits: FormEdits, row: FormRow): boolean | null {
+  if (typeof row.checked !== "boolean") return null;
+  return edits.rows[row.id] ?? agentEdits(d).rows[row.id] ?? row.checked;
+}
+
+export function checkboxTicked(d: EditorDialog, edits: FormEdits, box: FormCheckbox): boolean {
+  return edits.checkboxes[box.id] ?? agentEdits(d).checkboxes[box.id] ?? box.checked;
+}
+
+export function textFieldValue(d: EditorDialog, edits: FormEdits, f: FormTextField): string {
+  return edits.textFields[f.index] ?? agentEdits(d).textFields[f.index] ?? f.value;
+}
+
+export function comboValue(d: EditorDialog, edits: FormEdits, c: FormCombo): string {
+  return edits.combos[c.index] ?? agentEdits(d).combos[c.index] ?? c.value;
+}
+
+/** Whether a table has a checkbox column. */
+export function formTableHasChecks(t: FormTable): boolean {
+  return t.rows.some((r) => typeof r.checked === "boolean");
+}
+
+/** How many cells a form table's rows are drawn with: its widest row or its headings. */
+export function formTableWidth(t: FormTable): number {
+  return Math.max(t.columns.length, ...t.rows.map((r) => r.cells.length), 0);
+}
+
+/** A form table's column headings, or none when every heading is empty. */
+export function formTableColumns(t: FormTable): string[] {
+  return t.columns.some((c) => c.trim() !== "") ? t.columns : [];
+}
+
+/** A row's name for its checkbox's label: its first cell, else its id. */
+export function formRowName(row: FormRow): string {
+  return row.cells.find((c) => c.trim() !== "") ?? row.id;
+}
+
+/**
+ * The `set` a press sends: every control the card shows differently from how
+ * the dialog reported it, the agent's choices included while its answer waits.
+ * Empty when nothing changed.
+ */
+export function formSet(d: EditorDialog, edits: FormEdits): DialogFormSet[] {
+  const form = dialogForm(d);
+  if (!form) return [];
+  const out: DialogFormSet[] = [];
+  for (const t of form.tables) {
+    for (const row of t.rows) {
+      const shown = rowTicked(d, edits, row);
+      if (shown !== null && shown !== row.checked) out.push({ row: row.id, checked: shown });
+    }
+  }
+  for (const box of form.checkboxes) {
+    const shown = checkboxTicked(d, edits, box);
+    if (shown !== box.checked) out.push({ checkbox: box.id, checked: shown });
+  }
+  for (const f of form.textFields) {
+    const shown = textFieldValue(d, edits, f);
+    if (shown !== f.value) out.push({ textField: f.index, text: shown });
+  }
+  for (const c of form.combos) {
+    const shown = comboValue(d, edits, c);
+    if (shown !== c.value) out.push({ combo: c.index, option: shown });
+  }
+  return out;
+}
+
+/** Whether the card has any control on its form apart from its tables. */
+export function formHasFields(form: DialogForm): boolean {
+  return form.checkboxes.length + form.textFields.length + form.combos.length > 0;
+}
+
+/**
+ * The card's body with a form: the dialog's paragraphs, and each of its tables
+ * where the dialog shows it. A table ue-mcp read only as a form is drawn after
+ * the text. Without blocks, the flat text without the lines the form or the
+ * buttons already show.
+ */
+export type FormPart = { type: "paragraph"; text: string } | { type: "table"; table: FormTable };
+
+export function formParts(d: EditorDialog, form: DialogForm): FormPart[] {
+  const parts: FormPart[] = [];
+  const blocks = (d.blocks ?? []).filter(wellFormed);
+  let next = 0;
+  if (blocks.length > 0) {
+    for (const b of blocks) {
+      if (b.type === "paragraph") parts.push({ type: "paragraph", text: b.text });
+      else if (next < form.tables.length) parts.push({ type: "table", table: form.tables[next++] });
+    }
+  } else {
+    const shown = new Set<string>([
+      ...d.buttons,
+      ...form.tables.flatMap((t) => [...t.columns, ...t.rows.flatMap((r) => r.cells)]),
+      ...form.checkboxes.map((c) => c.label),
+      ...form.textFields.flatMap((f) => [f.label, f.value]),
+      ...form.combos.flatMap((c) => [c.label, c.value]),
+    ].map((s) => s.trim()).filter((s) => s !== ""));
+    const text = d.message.split("\n").filter((l) => !shown.has(l.trim())).join("\n").trim();
+    if (text) parts.push({ type: "paragraph", text });
+  }
+  for (; next < form.tables.length; next++) parts.push({ type: "table", table: form.tables[next] });
+  return parts;
+}
+
+/**
+ * What the agent set on the form with its answer, in a line for the card and
+ * the transcript: "Agent's changes: L_Test unticked, Name set to "Door"". Null
+ * when it set nothing.
+ */
+export function agentSetLine(d: EditorDialog): string | null {
+  const set = d.agentSet ?? [];
+  if (set.length === 0) return null;
+  const form = dialogFormOf(d.form);
+  const rowName = (id: string) => {
+    for (const t of form?.tables ?? []) {
+      const row = t.rows.find((r) => r.id === id);
+      if (row) return formRowName(row);
+    }
+    return id;
+  };
+  const fieldName = (index: number, list: Array<{ index: number; label: string }> | undefined, kind: string) =>
+    list?.find((f) => f.index === index)?.label || `${kind} ${index + 1}`;
+  const parts = set.map((s) => {
+    if ("row" in s) return `${rowName(s.row)} ${s.checked ? "ticked" : "unticked"}`;
+    if ("checkbox" in s) {
+      const label = form?.checkboxes.find((c) => c.id === s.checkbox)?.label || s.checkbox;
+      return `${label} ${s.checked ? "ticked" : "unticked"}`;
+    }
+    if ("textField" in s) return `${fieldName(s.textField, form?.textFields, "Text field")} set to "${s.text}"`;
+    const combo = form?.combos.find((c) => c.index === s.combo);
+    const option = "option" in s ? s.option : combo?.options?.[s.optionIndex] ?? `option ${s.optionIndex + 1}`;
+    return `${fieldName(s.combo, form?.combos, "Picker")} set to "${option}"`;
+  });
+  return `Agent's changes: ${parts.join(", ")}`;
 }
 
 /** A cell that holds an object path, drawn in the mono face. */

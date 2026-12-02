@@ -37,13 +37,13 @@ export function FormCards({ forms }: { forms: PendingForm[] }) {
 }
 
 /** A select on a phone: the chosen option and a caret; a press lists the options in a sheet. */
-function Select({ value, options, names, label, onChange }: { value: string; options: string[]; names?: string[]; label: string; onChange: (v: string) => void }) {
+export function Select({ value, options, names, label, onChange, disabled }: { value: string; options: string[]; names?: string[]; label: string; onChange: (v: string) => void; disabled?: boolean }) {
   const t = useTheme();
   const [open, setOpen] = useState(false);
   const name = (v: string) => names?.[options.indexOf(v)] ?? v;
   return (
     <>
-      <Pressable accessibilityRole="combobox" accessibilityLabel={label} accessibilityState={{ expanded: open }} onPress={() => setOpen(true)} style={{ flexDirection: "row", alignItems: "center", minHeight: 44, paddingVertical: 6, paddingHorizontal: 10, backgroundColor: t.c.panel2, borderWidth: 1, borderColor: t.c.lineStrong, borderRadius: t.radius }}>
+      <Pressable accessibilityRole="combobox" accessibilityLabel={label} accessibilityState={{ expanded: open, disabled: !!disabled }} disabled={disabled} onPress={() => setOpen(true)} style={{ opacity: disabled ? 0.55 : 1, flexDirection: "row", alignItems: "center", minHeight: 44, paddingVertical: 6, paddingHorizontal: 10, backgroundColor: t.c.panel2, borderWidth: 1, borderColor: t.c.lineStrong, borderRadius: t.radius }}>
         {/* The browser's select sets its value 4px in from its own padding, and half a pixel lower than centring its line would. */}
         <Text style={{ ...font(t, "sans", 400, 16), color: t.c.text, flex: 1, marginLeft: 4, position: "relative", top: 0.5 }} numberOfLines={1}>{name(value)}</Text>
         <SelectArrow />

@@ -351,3 +351,80 @@ describe("a native Windows dialog's card", () => {
     expect(screen.queryByRole("button", { name: "OK" })).toBeNull();
   });
 });
+
+describe("a dialog with a form (ue-mcp 1.4.16-beta.17)", () => {
+  const ROW_A = "L_Test | /Game/L_Test | /Script/Engine.World";
+  const ROW_B = "M_A | /Game/M_A | /Script/Engine.Material";
+  const form = {
+    tables: [{
+      columns: ["Asset", "File", "Type"],
+      rows: [
+        { id: ROW_A, cells: ["L_Test", "/Game/L_Test", "/Script/Engine.World"], checked: true, enabled: true },
+        { id: ROW_B, cells: ["M_A", "/Game/M_A", "/Script/Engine.Material"], checked: true, enabled: true },
+      ],
+    }],
+    checkboxes: [{ id: "Remember", label: "Remember", checked: false, enabled: true }],
+    textFields: [{ index: 0, label: "Name", value: "Door", readOnly: false, enabled: true }],
+    combos: [{ index: 0, label: "Import As", value: "DataTable", enabled: true, options: ["DataTable", "CurveTable"] }],
+  };
+  const withForm: EditorDialog = {
+    ...base,
+    blocks: [
+      { type: "paragraph", text: "Select Content to Save" },
+      { type: "table", columns: ["Asset", "File", "Type"], rows: [["L_Test", "/Game/L_Test", "/Script/Engine.World"], ["M_A", "/Game/M_A", "/Script/Engine.Material"]], checked: [true, true] },
+    ],
+    form,
+  };
+
+  it("draws the table with its headings and a checkbox per row, and offers only the dialog's own buttons", () => {
+    render(<DialogCards dialogs={[withForm]} now={T0 + 2000} />);
+    expect(screen.getByText("Select Content to Save")).toBeTruthy();
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["", "Asset", "File", "Type"]);
+    expect((screen.getByRole("checkbox", { name: "Select L_Test" }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole("checkbox", { name: "Select M_A" }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByRole("button", { name: /Asset/ })).toBeNull();
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Save Selected", "Don't Save", "Cancel", "Let the agent decide"]);
+  });
+
+  it("sends what was changed as set, with the button pressed", async () => {
+    render(<DialogCards dialogs={[withForm]} now={T0 + 2000} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select M_A" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Remember" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Gate" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Import As" }), { target: { value: "CurveTable" } });
+    await act(async () => fireEvent.click(button("Save Selected")));
+    expect(api.answerDialog).toHaveBeenCalledWith("d1", {
+      answer: "press",
+      button: "Save Selected",
+      set: [{ row: ROW_B, checked: false }, { checkbox: "Remember", checked: true }, { textField: 0, text: "Gate" }, { combo: 0, option: "CurveTable" }],
+    });
+  });
+
+  it("sends the button alone when nothing on the form changed", async () => {
+    render(<DialogCards dialogs={[withForm]} now={T0 + 2000} />);
+    await act(async () => fireEvent.click(button("Cancel")));
+    expect(api.answerDialog).toHaveBeenCalledWith("d1", { answer: "press", button: "Cancel" });
+  });
+
+  it("shows what the agent ticked while its answer counts down, and an override sends the card's ticks", async () => {
+    const held: EditorDialog = {
+      ...withForm, mode: "auto", asking: null,
+      held: { button: "Don't Save", until: T0 + 10_000 },
+      agentSet: [{ row: ROW_A, checked: false }],
+      steps: [{ at: T0, text: "Decision: Don't Save (agent)" }],
+    };
+    render(<DialogCards dialogs={[held]} now={T0 + 2000} />);
+    expect(screen.getByText("Agent's changes: L_Test unticked")).toBeTruthy();
+    expect(screen.getByText("Decision: Don't Save (agent) · 8 s to override")).toBeTruthy();
+    expect((screen.getByRole("checkbox", { name: "Select L_Test" }) as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select L_Test" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select M_A" }));
+    await act(async () => fireEvent.click(button("Save Selected instead")));
+    expect(api.answerDialog).toHaveBeenCalledWith("d1", { answer: "press", button: "Save Selected", set: [{ row: ROW_B, checked: false }] });
+  });
+
+  it("keeps the form read-only while the agent decides", () => {
+    render(<DialogCards dialogs={[{ ...withForm, mode: "auto", asking: null }]} now={T0 + 2000} />);
+    expect((screen.getByRole("checkbox", { name: "Select L_Test" }) as HTMLInputElement).disabled).toBe(true);
+  });
+});
