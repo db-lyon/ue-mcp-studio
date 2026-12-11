@@ -5,6 +5,7 @@ import { appUpdateLine, channelLabel } from "./model";
 import { useBusy } from "./busy";
 import { Busy } from "./BusyLabel";
 import { NodeCard, nodeLine } from "./NodeCard";
+import { RemoteCard } from "./RemoteCard";
 
 /** What belongs to the computer rather than a project: UE-MCP itself and its channel, Node.js, and adding a project. */
 export function SettingsView({ m }: { m: Machine }) {
@@ -43,6 +44,7 @@ export function SettingsView({ m }: { m: Machine }) {
         <NodeCard state={state} refreshNode={m.refreshNode} onInstalled={() => void m.refresh()} />
       )}
       <BackgroundCard />
+      <RemoteCard m={m} />
       <div className="app-row">
         <div className="app-row-main">
           <div className="app-row-title"><span className="app-row-name">Projects</span></div>

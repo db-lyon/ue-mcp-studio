@@ -161,7 +161,7 @@ export interface AppHost {
   /** The last report read, as its JSON, or null. */
   cachedreport(): Promise<string | null>;
   job(id: number): Promise<JobState>;
-  daemon(arg: { key: string; method: "GET" | "POST"; path: string; body?: string }): Promise<DaemonAnswer>;
+  daemon(arg: { key: string; method: "GET" | "POST" | "DELETE"; path: string; body?: string }): Promise<DaemonAnswer>;
   live(arg: { keys: string[] }): Promise<Record<string, Live>>;
   /** `bridge`: the install mode when Add Studio sets the project up, or switches it to; an older host ignores it. */
   install(arg: { uproject: string; bridge?: "binary" | "source" | "both" }): Promise<Done>;
