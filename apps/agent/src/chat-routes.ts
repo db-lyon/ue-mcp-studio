@@ -425,6 +425,8 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
       },
     },
   });
+  // A question card the agent left for later: its answers reach the main agent as a message.
+  forms.onLater = (form, result) => runner.answerLater(form, result);
   registerDurableRoutes(api, { setting: durableSetting, harness: () => runner.durableHarness(), inspect: () => runner.durableInspect(), traces: (q) => runner.durableTraces(q) });
   const unregisterSteps = offersStepApproval(stepHost) ? stepHost.flows!.approveSteps((r) => runner.approveFlowStep(r)) : () => {};
   // Flow agent steps run on the model picked here, on its route.
@@ -801,7 +803,7 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
   api.route("DELETE", "/sessions/:id", (req) => {
     const s = store.get(req.params.id);
     if (!s) return missing(req.params.id);
-    forms.cancelSession(s.id);
+    forms.dropSession(s.id);
     runner.stopAll(s.id);
     deleteTranscripts([s.sdkSession ?? "", ...(s.sdkPast ?? [])], claudeHome(), api.projectDir);
     store.delete(s.id);

@@ -297,21 +297,46 @@ describe("Forms", () => {
     const api = fakeApi();
     api.answerForm.mockResolvedValue({});
     const form = {
-      id: "f3", sessionId: "s1", call: "ask_user", message: "Which door?", required: [], at,
-      fields: { choice: { type: "string", title: "Choice", enum: ["Oak", "Steel"] }, other: { type: "string", title: "Something else" } },
+      id: "f3", sessionId: "s1", call: "ask_user", message: "Which door?", required: [], at, fields: {},
+      ask: { questions: [{ id: "answer", question: "Which door?", options: [{ label: "Oak" }, { label: "Steel" }], multi: false, other: true }], later: false },
     } as unknown as PendingForm;
     const view = renderInProject(<FormCards forms={[form]} />, api);
     expect(screen.getByText("Which door?")).toBeTruthy();
     expect(screen.queryByText("Submit")).toBeNull();
     fireEvent.click(screen.getByText("Steel"));
     await settle();
-    expect(api.answerForm).toHaveBeenCalledWith("f3", { action: "accept", content: { choice: "Steel" } });
+    expect(api.answerForm).toHaveBeenCalledWith("f3", { action: "accept", content: { answer: "Steel" } });
     view.unmount();
     renderInProject(<FormCards forms={[form]} />, api);
     fireEvent.change(screen.getByLabelText("Your own answer"), { target: { value: "a curtain" } });
     fireEvent.click(screen.getByText("Send"));
     await settle();
-    expect(api.answerForm).toHaveBeenLastCalledWith("f3", { action: "accept", content: { other: "a curtain" } });
+    expect(api.answerForm).toHaveBeenLastCalledWith("f3", { action: "accept", content: { "answer.other": "a curtain" } });
+  });
+
+  it("the agent's card of several questions takes several choices, shows the recommendation, and sends some answers now", async () => {
+    const api = fakeApi();
+    api.answerForm.mockResolvedValue({});
+    const form = {
+      id: "f4", sessionId: "s1", call: "ask_user", message: "Level", required: [], at, fields: {},
+      ask: {
+        title: "Level",
+        later: true,
+        questions: [
+          { id: "lighting", question: "Which lighting?", options: [{ label: "Baked", description: "Lightmass, static", recommended: true }, { label: "Lumen" }], multi: false, other: false },
+          { id: "extras", question: "Which effects?", options: [{ label: "Fog" }, { label: "Bloom" }, { label: "Rain" }], multi: true, other: false },
+        ],
+      },
+    } as unknown as PendingForm;
+    renderInProject(<FormCards forms={[form]} />, api);
+    expect(screen.getByText("Lightmass, static")).toBeTruthy();
+    expect(screen.getByText(/Answer when you can/)).toBeTruthy();
+    expect(screen.getByText("Dismiss")).toBeTruthy();
+    fireEvent.click(screen.getByText("Fog"));
+    fireEvent.click(screen.getByText("Rain"));
+    fireEvent.click(screen.getByText("Send 1 of 2"));
+    await settle();
+    expect(api.answerForm).toHaveBeenCalledWith("f4", { action: "accept", content: { extras: ["Fog", "Rain"] } });
   });
 
   it("with requireFilled, Submit waits for every required field", () => {
