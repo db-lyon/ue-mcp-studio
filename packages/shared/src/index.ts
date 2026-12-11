@@ -389,7 +389,7 @@ export type TranscriptEntry = (
    * delivery, on such a message, where the daemon can tell: waiting for the subagent's next step, read by it, or sent to the main agent
    * because the subagent ended before it read it. Absent: from a Studio that did not track it, or a subagent that cannot confirm it read one.
    */
-  | { kind: "user"; text: string; at: string; attachments?: Attachment[]; source?: number; delivery?: MessageDelivery }
+  | { kind: "user"; text: string; at: string; attachments?: Attachment[]; source?: number; delivery?: MessageDelivery; /** The session's mode when it was sent; absent in Agent mode (#20). */ mode?: SessionMode }
   /**
    * images: what the daemon read of each project image the text shows, by its path as
    * replyImagePaths gives it. Absent from a Studio older than 0.1.35-beta.31, and for
@@ -506,6 +506,8 @@ export interface SessionDetail extends SessionSummary {
    * yet and runs on the default. Absent from a daemon older than this field.
    */
   choice?: SessionModel | null;
+  /** Agent changes things; Ask only reads (#20). Absent from an older agent: Agent. */
+  mode?: SessionMode;
   /** The session's checkpoints, oldest first: each reviewed turn, restore and playtest loop attempt. */
   timeline?: TimelineMark[];
   /** Input and output tokens each agent spent this session: "main", or a subagent's agent call id. */
@@ -1081,6 +1083,8 @@ export interface QuickThread {
 export interface QuickRequest {
   text: string;
   context?: QuickContextItem[];
+  /** The session's mode. Unset, the editor's quick ask opens in Ask mode (#20); "Continue this thread" keeps it. */
+  mode?: SessionMode;
 }
 
 /** The quick ask's session. Studio's UI is sent to it with studio.session.focus. */
@@ -1127,3 +1131,5 @@ export * from "./viewport.js";
 export * from "./feedback.js";
 export * from "./ask-user.js";
 export * from "./guard.js";
+export * from "./ask-mode.js";
+import type { SessionMode } from "./ask-mode.js";

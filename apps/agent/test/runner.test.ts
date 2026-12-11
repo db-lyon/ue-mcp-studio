@@ -13,7 +13,7 @@ import { SettingsStore } from "../src/settings.js";
 import { GatewayProvider, type ModelProvider, type ModelRequest, type ModelTurn } from "../src/providers.js";
 import { validateInput, type AgentHost } from "../src/tools.js";
 import { pngBytes } from "./image-fixtures.js";
-import { DEFAULT_USAGE, type UsageSettings } from "@ue-mcp-studio/shared";
+import { DEFAULT_USAGE, isAskRefusal, type UsageSettings } from "@ue-mcp-studio/shared";
 import { loadout } from "../src/native.js";
 import { composeNative, type NativeRun } from "../src/native-runtime.js";
 import { setRipgrep } from "../src/local-tools.js";
@@ -40,9 +40,12 @@ class FakeHost implements AgentHost {
       };
     },
   };
+  /** The access each call ran under (Ask mode passes read-only), kept apart so `calls` keeps its shape. */
+  accesses: Array<string | undefined> = [];
   constructor(public projectDir: string, public dataDir: string) {}
-  callAction(category: string, action: string, args?: Record<string, unknown>): Promise<ActionResult> {
+  callAction(category: string, action: string, args?: Record<string, unknown>, opts?: { access?: string }): Promise<ActionResult> {
     this.calls.push({ category, action, args });
+    this.accesses.push(opts?.access);
     return this.handler(category, action, args);
   }
   editors(): EditorStatus[] {
@@ -850,6 +853,39 @@ describe("persistence", () => {
     expect(fin.status).toBe("stopped");
     expect(fin.pending).toBeNull();
     expect((fin.messages.at(-1)!.content as Array<{ type: string; is_error?: boolean }>)[0]).toMatchObject({ type: "tool_result", is_error: true });
+  });
+});
+
+describe("Ask mode (#20)", () => {
+  const effects = { destructive: () => false, readOnly: (_c: string, m: string) => m.startsWith("get_") };
+
+  it("refuses a change before it reaches the editor, runs a read under read-only access, and badges the message", async () => {
+    const model = new ScriptedModel([
+      () => ({ content: [call("t1", "asset", "delete_asset").content[0], call("t2", "level", "get_outliner").content[0]], stopReason: "tool_use" }),
+      () => text("I can read but not delete here."),
+    ]);
+    const runner = new AgentRunner({ host, store, provider: () => model, model: () => "claude-opus-5-5", effects, approvals: () => ({ shell: "allow", files: "allow", editorRestart: "allow", destructive: "allow" }) });
+    const s = store.create();
+    s.mode = "ask";
+    store.save(s);
+    await runner.send(s.id, "delete the old door and tell me what is in the level");
+
+    expect(host.calls).toEqual([{ category: "level", action: "get_outliner", args: {} }]);
+    expect(host.accesses).toEqual(["read-only"]);
+    const fin = store.get(s.id)!;
+    const refused = fin.transcript.find((t) => t.kind === "tool" && t.call.id === "t1");
+    expect(refused).toMatchObject({ call: { outcome: "declined" } });
+    expect(isAskRefusal(refused?.kind === "tool" ? refused.call.result : undefined)).toBe(true);
+    expect(fin.transcript.find((t) => t.kind === "user")).toMatchObject({ mode: "ask" });
+  });
+
+  it("leaves an Agent mode session's calls alone", async () => {
+    const model = new ScriptedModel([() => call("t1", "level", "get_outliner"), () => text("Done.")]);
+    const runner = new AgentRunner({ host, store, provider: () => model, model: () => "claude-opus-5-5", effects });
+    const s = store.create();
+    await runner.send(s.id, "what is in the level");
+    expect(host.accesses).toEqual([undefined]);
+    expect(store.get(s.id)!.transcript.find((t) => t.kind === "user")).not.toHaveProperty("mode");
   });
 });
 

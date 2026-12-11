@@ -6,6 +6,7 @@ import { REMOTE_NOW_ON, UpgradeAction } from "./Upgrade";
 import { RemoteChatCard } from "./remote/RemoteChatCard";
 import type { SettingsSection } from "./settings/sections";
 import { ConnectModel, ModelAndEffort, ModelPicker, SignInForm, useCatalog } from "./ModelPicker";
+import { ModeToggle } from "../chat/ModeToggle";
 import type { DaemonState } from "../state";
 import { CHAT_INTRO, SESSIONS_SLOW, SESSION_TRY_AGAIN, SESSION_TRY_AGAIN_LABEL, sessionLoadFailed, sessionSettings, SUBAGENTS_SHOWN_KEY, listedSubagents, subagentsLine, subagentsOf, subagentsPress, subagentsShownFrom, subagentsShownValue } from "@ue-mcp-studio/client-core";
 import { useAgentThread } from "../chat/agent-thread";
@@ -734,6 +735,7 @@ export function ChatView({ daemon, nav, active = true, onSettings }: {
               height={settings?.composerHeight ?? null}
               onHeight={(composerHeight) => void api.saveSettings({ composerHeight }).then(setSettings, fail)}
               picker={<>
+                <ModeToggle sessionId={detail.id} mode={detail.mode ?? "agent"} />
                 {settings && <ModelAndEffort settings={settings} onSettings={setSettings} session={{ id: detail.id, choice: detail.choice }} />}
                 {settings && modelSettings && (
                   <ContextMeter

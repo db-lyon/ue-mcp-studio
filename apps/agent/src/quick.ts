@@ -1,7 +1,7 @@
 /**
  * The editor's quick ask, under /v1/ext/studio:
  *
- *   POST /quick                { text, context? } a new session with that first message; answers { sessionId }
+ *   POST /quick                { text, context?, mode? } a new session with that first message, in Ask mode unless mode says agent; answers { sessionId }
  *   GET  /quick/:id            the session as the pill shows it while it runs (QuickThread)
  *   POST /quick/:id/continue   open the Studio panel on the session, for a follow-up
  *
@@ -13,7 +13,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { DaemonExtensionApi } from "ue-mcp/daemon";
 import { richText } from "./rich-text.js";
-import type { QuickContextItem, QuickRequest, QuickStep, QuickThread, SessionDetail, ToolCallRecord } from "@ue-mcp-studio/shared";
+import { SESSION_MODES, type QuickContextItem, type QuickRequest, type QuickStep, type QuickThread, type SessionDetail, type SessionMode, type ToolCallRecord } from "@ue-mcp-studio/shared";
 
 export const NO_MODEL = "No model is connected. Open Studio and sign in or add an API key in the model picker, then ask again.";
 const MAX_CONTEXT = 100;
@@ -24,8 +24,10 @@ const line = (s: string, max = 400): string => s.replace(/\s+/g, " ").trim().sli
 
 export function parseQuickRequest(body: unknown): QuickRequest | string {
   const b = (body ?? {}) as Record<string, unknown>;
-  if (typeof b.text !== "string" || !b.text.trim()) return "body must be { text: string, context?: Array<{ kind, label, path, class? }> } with text";
-  if (b.context === undefined) return { text: b.text };
+  if (typeof b.text !== "string" || !b.text.trim()) return "body must be { text: string, context?: Array<{ kind, label, path, class? }>, mode? } with text";
+  if (b.mode !== undefined && !SESSION_MODES.includes(b.mode as SessionMode)) return `mode must be one of ${SESSION_MODES.join(", ")}`;
+  const mode = b.mode === undefined ? {} : { mode: b.mode as SessionMode };
+  if (b.context === undefined) return { text: b.text, ...mode };
   if (!Array.isArray(b.context)) return "context must be an array";
   // A selection larger than the context holds still asks: the first items go in, and the rest are counted.
   const more = Math.max(0, b.context.length - MAX_CONTEXT);
@@ -41,7 +43,7 @@ export function parseQuickRequest(body: unknown): QuickRequest | string {
     const at = typeof c.at === "string" && line(c.at) ? line(c.at, 120) : undefined;
     context.push({ kind: c.kind as QuickContextItem["kind"], label, path: line(c.path), ...(cls ? { class: cls } : {}), ...(at ? { at } : {}) });
   }
-  return { text, context };
+  return { text, context, ...mode };
 }
 
 /** The package an actor's object path lives in: /Game/Maps/L.L:PersistentLevel.A gives /Game/Maps/L. */
@@ -91,7 +93,8 @@ export function windowLocationFile(projectDir: string): string {
 export interface QuickDeps {
   /** Whether a model can run: a sign-in or a key covers the selected one. */
   connected(): boolean;
-  create(title: string): { id: string };
+  /** A new session in this mode: the quick ask opens in Ask unless the request names Agent (#20). */
+  create(title: string, mode: SessionMode): { id: string };
   send(sessionId: string, text: string): Promise<void>;
   /** The session as the panel reads it, or undefined when there is none. */
   detail(sessionId: string): SessionDetail | undefined;
@@ -190,7 +193,7 @@ export function registerQuickRoute(api: Pick<DaemonExtensionApi, "route" | "even
       focusSection(api, MODEL_SECTION);
       return { status: 409, body: { error: NO_MODEL, location: `#/settings/${MODEL_SECTION}` } };
     }
-    const s = deps.create(quickTitle(parsed.text));
+    const s = deps.create(quickTitle(parsed.text), parsed.mode ?? "ask");
     deps.send(s.id, formatQuickMessage(parsed)).catch((e) => api.log.warn(`quick ask in session ${s.id} failed`, e));
     focus(api, s.id);
     return { status: 201, body: { sessionId: s.id } };

@@ -1,7 +1,7 @@
 import { createContext, memo, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { api } from "../api";
 import { MentionText } from "./MentionMenu";
-import { guardBlockOf, guardTitle, lineDiff, type Attachment, type GuardFacts, type TranscriptEntry, type TurnStatus } from "@ue-mcp-studio/shared";
+import { SESSION_MODE_HELP, SESSION_MODE_NAME, guardBlockOf, guardTitle, isAskRefusal, lineDiff, type Attachment, type GuardFacts, type TranscriptEntry, type TurnStatus } from "@ue-mcp-studio/shared";
 import { DiffView } from "./Diff";
 import { useAgents, useAsked } from "./asked";
 import type { ReplyImageInfo, SessionAgent } from "@ue-mcp-studio/shared";
@@ -196,6 +196,7 @@ function UserMessage({ entry, at }: { entry: Extract<TranscriptEntry, { kind: "u
   const delivery = entry.parent ? messageDeliveryNote(entry.delivery) : null;
   return (
     <div className="msg user">
+      {entry.mode === "ask" && <span className="msg-mode" title={SESSION_MODE_HELP.ask}>{SESSION_MODE_NAME.ask}</span>}
       {entry.attachments && entry.attachments.length > 0 && <SentFiles files={entry.attachments} />}
       <MentionText text={entry.text} />
       {entry.source !== undefined && <span className="dim small msg-source"> from the agent's message above</span>}
@@ -425,6 +426,8 @@ export function StepsFold({ calls }: { calls: Call[] }) {
         const block = c.outcome === "error" && c.result ? guardBlockOf(c.result) : null;
         return block ? <GuardBlockCard key={c.id} block={block} /> : null;
       })}
+      {/* So does the switch to Agent after a change Ask mode refused (#20), once for the steps. */}
+      {!open && calls.some((c) => c.outcome === "declined" && isAskRefusal(c.result)) && <AskRefusedLine />}
     </div>
   );
 }
@@ -639,12 +642,35 @@ export function ToolCall({ call }: { call: Call }) {
   );
   // A call a ue-mcp guard blocked shows the block in view, not only inside the closed call (#163).
   const block = call.outcome === "error" && call.result ? guardBlockOf(call.result) : null;
-  if (!call.images?.length && !block) return details;
+  // A call Ask mode refused offers the switch to Agent beside it (#20).
+  const askRefused = call.outcome === "declined" && isAskRefusal(call.result);
+  if (!call.images?.length && !block && !askRefused) return details;
   return (
     <div className="tool-with-images">
       {details}
       {block && <GuardBlockCard block={block} />}
+      {askRefused && <AskRefusedLine />}
       {call.images?.length ? <ShownImages files={call.images} /> : null}
+    </div>
+  );
+}
+
+/** Under a call Ask mode refused: why, and one click to Agent mode. */
+function AskRefusedLine() {
+  const sessionId = useContext(SessionIdContext);
+  const [state, setState] = useState<"idle" | "busy" | "done" | string>("idle");
+  const sw = () => {
+    if (!sessionId) return;
+    setState("busy");
+    api.setSessionMode(sessionId, "agent").then(() => setState("done"), (e: Error) => setState(e.message));
+  };
+  return (
+    <div className="ask-refused small" role="status">
+      <span className="dim">Ask mode refused this change.</span>
+      {state === "done" ? <span className="dim">Agent mode is on. Send a message to let the agent make it.</span> : (
+        <button className="ghost small-button" disabled={!sessionId || state === "busy"} onClick={sw}>Switch to Agent</button>
+      )}
+      {state !== "idle" && state !== "busy" && state !== "done" && <span className="bad">{state}</span>}
     </div>
   );
 }

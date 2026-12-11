@@ -241,6 +241,37 @@ export function commandOutsideReason(projectDir: string, command: string, also: 
   return null;
 }
 
+/**
+ * True when every program the command runs only reads (ls, cat, grep, git
+ * status and the like), with no output written to a file: what Ask mode lets
+ * through (#20). Anything else, including a substitution, counts as a change.
+ */
+export function commandOnlyReads(command: string): boolean {
+  if (/\$\(|`/.test(command)) return false;
+  for (const seg of segments(command)) {
+    if (assignments(seg)) continue;
+    const program = programOf(seg);
+    if (!program) return false;
+    const readsOnly = READS_ONLY.has(program.name) && !(program.name === "find" && seg.some((t) => FIND_ACTS.has(t.text)));
+    if (!readsOnly && !gitReads(seg, program.at)) return false;
+    if (seg.some((t) => t.out && !HARMLESS.has(t.text.toLowerCase()))) return false;
+  }
+  return true;
+}
+
+/** git subcommands that only read. */
+const GIT_READS = new Set(["status", "log", "diff", "show", "blame", "branch", "rev-parse", "ls-files", "grep", "describe", "shortlog", "remote"]);
+
+/** A git command that only reads: a reading subcommand, and for branch or remote no arguments that change them. */
+function gitReads(seg: Token[], at: number): boolean {
+  if ((seg[at].text.split(/[\\/]/).pop() ?? "").toLowerCase().replace(/\.exe$/, "") !== "git") return false;
+  const args = seg.slice(at + 1).map((t) => t.text).filter((a) => !/^-C$|^--no-pager$/.test(a));
+  const sub = args.find((a) => !a.startsWith("-"));
+  if (!sub || !GIT_READS.has(sub)) return false;
+  if (sub === "branch" || sub === "remote") return args.every((a) => a === sub || ["-a", "-r", "-v", "-vv", "--list", "--show-current", "--all"].includes(a));
+  return true;
+}
+
 /** True when nothing in the command reaches outside the project folder. */
 export function commandInsideProject(projectDir: string, command: string): boolean {
   return commandOutsideReason(projectDir, command) === null;

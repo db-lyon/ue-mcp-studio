@@ -60,6 +60,7 @@ export const PARITY: Record<string, ParityEntry> = {
   "bar-live": {owner: "shell"},
   "bar-live-open": {owner: "shell", clicks: ["Watch Play In Editor live"]},
   "guard-cards": {owner: "chat"},
+  "ask-mode": {owner: "chat"},
   "dialog-save-content": {owner: "chat"},
   "dialog-save-content-agent": {owner: "chat"},
   "dialog-save-content-flat": {owner: "chat"},

@@ -8,7 +8,7 @@
 import { createContext, memo, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { FlatList, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle } from "react-native";
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
-import { guardBlockOf, lineDiff, type Attachment, type ReplyImageInfo, type SessionAgent, type TranscriptEntry, type TurnStatus } from "@ue-mcp-studio/shared";
+import { SESSION_MODE_NAME, guardBlockOf, isAskRefusal, lineDiff, type Attachment, type ReplyImageInfo, type SessionAgent, type TranscriptEntry, type TurnStatus } from "@ue-mcp-studio/shared";
 import { GuardBlockCard } from "../screens/chat/items/Forms";
 import {
   EARLIER_ENTRIES,
@@ -226,6 +226,11 @@ function UserMessage({ entry, at }: { entry: Extract<TranscriptEntry, { kind: "u
   const delivery = entry.parent ? messageDeliveryNote(entry.delivery) : null;
   return (
     <View style={[bubble, { maxWidth: Math.min(width * 0.92, width - 52) }]}>
+      {entry.mode === "ask" ? (
+        <View accessibilityLabel={`Sent in ${SESSION_MODE_NAME.ask} mode`} style={{ alignSelf: "flex-end", paddingHorizontal: 6, marginBottom: 4, borderWidth: 1, borderColor: t.c.lineStrong, borderRadius: 999 }}>
+          <Text style={small(t, t.c.muted)}>{SESSION_MODE_NAME.ask}</Text>
+        </View>
+      ) : null}
       {entry.attachments && entry.attachments.length > 0 ? <SentFiles files={entry.attachments} /> : null}
       <Text style={baseFont(t)} selectable>
         <MentionText text={entry.text} />
@@ -911,10 +916,14 @@ export function StepsFold({ calls }: { calls: Call[] }) {
         </View>
       ) : (
         // A guard's block stays in view with the steps folded (#163); opened, it shows under its call instead.
-        calls.map((c) => {
-          const block = c.outcome === "error" && c.result ? guardBlockOf(c.result) : null;
-          return block ? <GuardBlockCard key={c.id} block={block} /> : null;
-        })
+        <>
+          {calls.map((c) => {
+            const block = c.outcome === "error" && c.result ? guardBlockOf(c.result) : null;
+            return block ? <GuardBlockCard key={c.id} block={block} /> : null;
+          })}
+          {/* So does the switch to Agent after a change Ask mode refused (#20), once for the steps. */}
+          {calls.some((c) => c.outcome === "declined" && isAskRefusal(c.result)) ? <AskRefusedLine /> : null}
+        </>
       )}
     </View>
   );
@@ -1230,12 +1239,35 @@ export function ToolCall({ call }: { call: Call }) {
   );
   // A closed call hides what is inside it; the images it showed, and a guard's block (#163), stay in view under it.
   const block = call.outcome === "error" && call.result ? guardBlockOf(call.result) : null;
-  if (!call.images?.length && !block) return details;
+  // A call Ask mode refused offers the switch to Agent beside it (#20), as on the web.
+  const askRefused = call.outcome === "declined" && isAskRefusal(call.result);
+  if (!call.images?.length && !block && !askRefused) return details;
   return (
     <View>
       {details}
       {block ? <GuardBlockCard block={block} /> : null}
+      {askRefused ? <AskRefusedLine /> : null}
       {call.images?.length ? <ShownImages files={call.images} /> : null}
+    </View>
+  );
+}
+
+/** Under a call Ask mode refused: why, and one press to Agent mode. */
+function AskRefusedLine() {
+  const t = useTheme();
+  const sessionId = useContext(SessionIdContext);
+  const { api } = useProjectNav();
+  const [state, setState] = useState<"idle" | "busy" | "done" | "failed">("idle");
+  const sw = () => {
+    if (!sessionId) return;
+    setState("busy");
+    api.setSessionMode(sessionId, "agent").then(() => setState("done"), () => setState("failed"));
+  };
+  return (
+    <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginLeft: 18, marginVertical: 2 }}>
+      <Text style={small(t, t.c.dim)}>{state === "done" ? "Agent mode is on. Send a message to let the agent make it." : "Ask mode refused this change."}</Text>
+      {state === "done" ? null : <ContentButton kind="ghost" small title="Switch to Agent" disabled={!sessionId || state === "busy"} onPress={sw} />}
+      {state === "failed" ? <Text style={small(t, t.c.badText)}>The switch did not go through.</Text> : null}
     </View>
   );
 }

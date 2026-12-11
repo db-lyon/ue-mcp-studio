@@ -15,6 +15,7 @@
  *   DELETE /sessions/:id            remove one (stops its turn first)
  *   PUT  /sessions/:id/draft        the unsent message, kept across reloads
  *   PUT  /sessions/:id/model        the session's own model: { provider, model }, or null for the Settings default
+ *   PUT  /sessions/:id/mode         { mode: agent | ask }: Ask only reads (#20)
  *   POST /sessions/:id/seen         a subagent thread the user opened, so it is no longer new
  *   POST /sessions/:id/messages     send a message; the turn runs in the background
  *   POST /sessions/:id/flow         a /flow: { name, params?, text? }, run through the daemon's /v1/flows/<name>/run
@@ -53,7 +54,7 @@ import { FlowCaller, offersStepApproval, type FlowStepHost } from "./flow-run.js
 import { ActionCatalog } from "./action-catalog.js";
 import type { AgentHost } from "./tools.js";
 import { registerFlowModel, type ModelHost } from "./flow-model.js";
-import { CLAUDE_SIGN_IN_AVAILABLE, IMAGE_EDGES, PROVIDERS } from "@ue-mcp-studio/shared";
+import { CLAUDE_SIGN_IN_AVAILABLE, IMAGE_EDGES, PROVIDERS, SESSION_MODES, modeNote, type SessionMode } from "@ue-mcp-studio/shared";
 import { setImageEdge } from "./images.js";
 import type { ActionRunRequest, ApprovalDecision, FlowRunRequest, FeedbackReport, VcsStatus, AttachmentUpload, ModelRoute, SessionUpdate, SignInId, StudioSettings, StudioSettingsUpdate, AccountUsage, StudioAccountResponse } from "@ue-mcp-studio/shared";
 import { MENTION_KINDS, splitActionName, type MentionKind } from "@ue-mcp-studio/shared";
@@ -845,6 +846,21 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
     api.events.publish("session.changed", { sessionId: s.id, status: s.status, waitingCause: s.waitingCause });
     return { body: { choice: s.choice } };
   });
+  // Ask or Agent (#20). The agent is told at its next message; a call already running finishes.
+  api.route("PUT", "/sessions/:id/mode", (req) => {
+    const s = store.get(req.params.id);
+    if (!s) return missing(req.params.id);
+    const mode = (req.body as { mode?: unknown } | null)?.mode;
+    if (!SESSION_MODES.includes(mode as SessionMode)) return bad(`mode must be one of ${SESSION_MODES.join(", ")}`);
+    const next = mode === "ask" ? "ask" : undefined;
+    if (s.mode !== next) {
+      s.mode = next;
+      s.notes.push(modeNote(mode as SessionMode));
+      store.save(s, { touch: false });
+      api.events.publish("session.changed", { sessionId: s.id, status: s.status, waitingCause: s.waitingCause });
+    }
+    return { body: { mode: s.mode ?? "agent" } };
+  });
   // A dropped or pasted file, saved before the message that carries it is sent.
   api.route("POST", "/sessions/:id/attachments", (req) => {
     if (!store.get(req.params.id)) return missing(req.params.id);
@@ -1144,7 +1160,14 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
 
   registerQuickRoute(api, {
     connected: () => route() !== null,
-    create: (title) => store.create(title),
+    create: (title, mode) => {
+      const s = store.create(title);
+      if (mode === "ask") {
+        s.mode = "ask";
+        store.save(s);
+      }
+      return s;
+    },
     send: (id, text) => runner.send(id, text),
     detail: (id) => {
       const s = store.get(id);

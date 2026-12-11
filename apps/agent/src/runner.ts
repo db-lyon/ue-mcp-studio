@@ -34,6 +34,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { approvalFor, localToolDefinitions, shell } from "./local-tools.js";
 import { WEB_SEARCH_TOOL } from "./web-search.js";
 import { callOutsideReason } from "./project-scope.js";
+import { askModeRefusal } from "./ask-mode.js";
 import { MICRO_LINE, microSurface, withSurface, type EditorSurface } from "./context-surface.js";
 
 /** Set by the release bundle: false leaves the Agent SDK out of it. Unset in development and tests. */
@@ -753,7 +754,13 @@ export class AgentRunner {
    */
   private consentHost(sessionId: string): AgentHost {
     const host = this.o.host;
-    if (!this.attributes && !this.participants) return host;
+    // An Ask mode session's editor calls run under ue-mcp's read-only access too, so ue-mcp refuses a change
+    // Studio's own check let through (callAction.access, ue-mcp#1484). An older daemon ignores the option.
+    const access = (opts?: TurnCallOptions): TurnCallOptions | undefined =>
+      this.o.store.get(sessionId)?.mode === "ask" ? ({ ...(opts ?? {}), access: "read-only" } as TurnCallOptions) : opts;
+    if (!this.attributes && !this.participants) {
+      return new Proxy(host, { get: (t, k) => (k === "callAction" ? (c: string, a: string, args?: Record<string, unknown>, opts?: TurnCallOptions) => t.callAction(c, a, args, access(opts)) : Reflect.get(t, k)) });
+    }
     const session = () => ({ id: participantId(sessionId), label: participantLabel(this.o.store.get(sessionId)?.title) });
     // Restated: the pinned ue-mcp's types do not name these options yet.
     const operate = (op: "start" | "stop" | "restart" | "rebuild", opts?: Record<string, unknown>) =>
@@ -762,7 +769,7 @@ export class AgentRunner {
       get projectDir() { return host.projectDir; },
       get dataDir() { return host.dataDir; },
       get features() { return (host as { features?: readonly string[] }).features; },
-      callAction: (c, a, args, opts) => (this.attributes ? host.callAction(c, a, args, { ...(opts ?? {}), session: session() } as TurnCallOptions) : host.callAction(c, a, args, opts)),
+      callAction: (c, a, args, opts) => (this.attributes ? host.callAction(c, a, args, { ...(access(opts) ?? {}), session: session() } as TurnCallOptions) : host.callAction(c, a, args, access(opts))),
       editors: () => host.editors(),
       editorOperation: (op) => {
         if (!this.participants) return host.editorOperation(op);
@@ -1756,6 +1763,7 @@ export class AgentRunner {
       text,
       at: now(),
       ...(attachments.length ? { attachments: attachments.map(({ id, name, type, size }) => ({ id, name, type, size })) } : {}),
+      ...(s.mode === "ask" ? { mode: "ask" as const } : {}),
     });
     s.turn = { start: s.transcript.length - 1, mutations: 0, targets: [] };
     // A new turn starts after any message taken out earlier, even one an edit cut the transcript back past.
@@ -2813,6 +2821,7 @@ ${result}`);
       text,
       at: now(),
       ...(attachments.length ? { attachments: attachments.map(({ id, name, type, size }) => ({ id, name, type, size })) } : {}),
+      ...(s.mode === "ask" ? { mode: "ask" as const } : {}),
     });
     s.draft = "";
     this.o.store.save(s);
@@ -3366,6 +3375,11 @@ ${result}`);
    * run it, or why it must not run: declined, or the turn was stopped.
    */
   private async gate(s: StoredSession, toolUseId: string, name: string, input: Record<string, unknown>, signal: AbortSignal, kindOf?: ApprovalKind | null): Promise<GateResult> {
+    // Ask mode refuses anything but a read before an approval is even asked for (#20).
+    if (s.mode === "ask") {
+      const refused = askModeRefusal(name, input, this.o.effects ?? NO_EFFECTS);
+      if (refused) return { declined: refused };
+    }
     const kind = kindOf !== undefined ? kindOf : approvalKind(name, input, this.o.effects ?? NO_EFFECTS);
     if (!kind) return null;
     // A bad input fails in the executor without changing anything.
