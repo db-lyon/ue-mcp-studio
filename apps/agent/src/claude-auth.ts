@@ -33,6 +33,20 @@ export interface ClaudeLogin {
   method: string;
   subscription: string | null;
   keySource: string | null;
+  /** The claude.ai account's email and organization, where `auth status` gives them. */
+  email?: string | null;
+  org?: string | null;
+}
+
+/**
+ * Which account the login is, for a user with several (#539): its email, and
+ * the organization's name when it is not the personal one Claude names after
+ * the email. Null when `auth status` gave no email (an API key login).
+ */
+export function loginAccount(l: ClaudeLogin | null): string | null {
+  if (!l?.email) return null;
+  const org = l.org?.trim();
+  return org && !/'s Organization$/.test(org) && org !== l.email ? `${l.email} (${org})` : l.email;
 }
 
 export const loginLabel = (l: ClaudeLogin): string =>
@@ -62,8 +76,10 @@ export function refreshClaudeLogin(): Promise<ClaudeLogin | null> {
     if (!exe) return (cached = null);
     const { stdout } = await runAuth(exe, ["status", "--json"]);
     try {
-      const s = JSON.parse(stdout) as { loggedIn?: boolean; authMethod?: string; subscriptionType?: string; apiKeySource?: string };
-      cached = s.loggedIn ? { method: String(s.authMethod ?? "unknown"), subscription: s.subscriptionType ?? null, keySource: s.apiKeySource ?? null } : null;
+      const s = JSON.parse(stdout) as { loggedIn?: boolean; authMethod?: string; subscriptionType?: string; apiKeySource?: string; email?: string; orgName?: string };
+      cached = s.loggedIn
+        ? { method: String(s.authMethod ?? "unknown"), subscription: s.subscriptionType ?? null, keySource: s.apiKeySource ?? null, email: typeof s.email === "string" ? s.email : null, org: typeof s.orgName === "string" ? s.orgName : null }
+        : null;
     } catch {
       cached = null;
     }

@@ -43,7 +43,7 @@ vi.mock("../src/runtime.js", () => ({
   installedRuntime: () => (bin.installed ? "C:\\rt\\claude.exe" : null),
 }));
 
-const { ClaudeLoginCheck, claudeEnv, claudeHome, claudeLogin, refreshClaudeLogin, terminalCommand, CLIENT_APP } = await import("../src/claude-auth.js");
+const { ClaudeLoginCheck, claudeEnv, claudeHome, claudeLogin, loginAccount, refreshClaudeLogin, terminalCommand, CLIENT_APP } = await import("../src/claude-auth.js");
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const waitFor = async (check: () => boolean) => {
@@ -78,13 +78,22 @@ describe("Claude login status", () => {
     expect(authCalls()).toEqual(["auth status --json"]);
 
     bin.status = { loggedIn: true, authMethod: "claude.ai", subscriptionType: "pro", email: "a@b.c" };
-    expect(await refreshClaudeLogin()).toEqual({ method: "claude.ai", subscription: "pro", keySource: null });
-    expect(claudeLogin()).toEqual({ method: "claude.ai", subscription: "pro", keySource: null });
+    expect(await refreshClaudeLogin()).toEqual({ method: "claude.ai", subscription: "pro", keySource: null, email: "a@b.c", org: null });
+    expect(claudeLogin()).toEqual({ method: "claude.ai", subscription: "pro", keySource: null, email: "a@b.c", org: null });
+  });
+
+  it("names the account the login is, with a work organization but not the personal one (#539)", async () => {
+    bin.status = { loggedIn: true, authMethod: "claude.ai", subscriptionType: "max", email: "me@studio.dev", orgName: "me@studio.dev's Organization" };
+    expect(loginAccount(await refreshClaudeLogin())).toBe("me@studio.dev");
+    bin.status = { loggedIn: true, authMethod: "claude.ai", subscriptionType: "team", email: "me@studio.dev", orgName: "Acme Games" };
+    expect(loginAccount(await refreshClaudeLogin())).toBe("me@studio.dev (Acme Games)");
+    expect(loginAccount(null)).toBeNull();
   });
 
   it("reports the method the runtime chose, such as an API key in the user's environment", async () => {
     bin.status = { loggedIn: true, authMethod: "api_key", apiKeySource: "ANTHROPIC_API_KEY" };
-    expect(await refreshClaudeLogin()).toEqual({ method: "api_key", subscription: null, keySource: "ANTHROPIC_API_KEY" });
+    expect(await refreshClaudeLogin()).toEqual({ method: "api_key", subscription: null, keySource: "ANTHROPIC_API_KEY", email: null, org: null });
+    expect(loginAccount(claudeLogin())).toBeNull();
     expect(new ClaudeLoginCheck(() => {}).view()).toEqual({ state: "done", login: "Claude, API key from ANTHROPIC_API_KEY" });
   });
 });

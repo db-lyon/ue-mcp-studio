@@ -3,6 +3,7 @@ import { APPROVAL_KIND, approvalTitle, restartLine } from "../src/approvals.js";
 import { checkFailure, pluginOutside, updateStatus, type StudioUpdates, type UeMcpUpdate } from "../src/updates.js";
 import { waitingWho } from "../src/update-run.js";
 import { stoppingWhy } from "../src/connection.js";
+import { signInStatus } from "../src/settings-status.js";
 
 describe("the editor approval card", () => {
   it("titles each operation by what it does, and only a close mentions the save prompt", () => {
@@ -43,5 +44,14 @@ describe("the updates card", () => {
 describe("the connection", () => {
   it("does not call a shutdown request a restart", () => {
     expect(stoppingWhy("shutdown requested", false).why).toBe("ue-mcp was asked to stop");
+  });
+});
+
+describe("a sign-in's status in Models", () => {
+  const settings = (connected: boolean, signInAccounts?: { claude?: string }) => ({ connected: { claude: connected, chatgpt: false } as never, signInAccounts });
+  it("names the account it is signed in as, where the agent says (#539)", () => {
+    expect(signInStatus(settings(true, { claude: "me@studio.dev (Acme Games)" }), "claude")).toBe("Signed in as me@studio.dev (Acme Games)");
+    expect(signInStatus(settings(true), "claude")).toBe("Signed in");
+    expect(signInStatus(settings(false, { claude: "me@studio.dev" }), "claude")).toBe("Not signed in");
   });
 });
