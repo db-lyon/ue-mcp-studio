@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
-import { ASK_USER_CHOICE, ASK_USER_OTHER, askUserForm, type FormField, type PendingForm } from "@ue-mcp-studio/shared";
+import { ASK_USER_CHOICE, ASK_USER_OTHER, askUserForm, guardOverrideOf, guardTitle, type FormField, type GuardFacts, type GuardOverride, type PendingForm } from "@ue-mcp-studio/shared";
 import { formContent, formInitial } from "@ue-mcp-studio/client-core";
 import { Banner, bannerText, baseFont, Card, Check, ContentButton, font, fontName, Input, lineBox, SelectArrow, Sheet, useTheme } from "../../../ui";
 import { useProjectNav } from "../../../nav";
@@ -30,7 +30,9 @@ export function FormCards({ forms }: { forms: PendingForm[] }) {
     <CardsRegion label="Waiting for your answer" testID="forms">
       {forms.map((f) => {
         const ask = askUserForm(f);
-        return ask ? <AskCard key={f.id} form={f} ask={ask} /> : <FormCard key={f.id} form={f} />;
+        if (ask) return <AskCard key={f.id} form={f} ask={ask} />;
+        const guard = guardOverrideOf(f);
+        return guard ? <GuardOverrideCard key={f.id} form={f} guard={guard} /> : <FormCard key={f.id} form={f} />;
       })}
     </CardsRegion>
   );
@@ -302,6 +304,65 @@ export function AskCard({ form, ask }: { form: PendingForm; ask: NonNullable<Ret
         <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
           <ContentButton kind="ghost" title="Decline" disabled={sent} onPress={() => send({ action: "decline" })} />
         </View>
+      </View>
+    </Card>
+  );
+}
+
+/**
+ * A guard that lets a person allow a call it blocked (#163), as on the web
+ * (client-web chat/Forms.tsx GuardOverrideCard): the guard, the call, the
+ * files and the reason, with Allow once, Allow for this session and Deny.
+ */
+export function GuardOverrideCard({ form, guard }: { form: PendingForm; guard: GuardOverride }) {
+  const t = useTheme();
+  const { api } = useProjectNav();
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const lh = Math.round((t.base.lineHeight / t.base.size) * 100) / 100;
+  const send = (answer: Parameters<typeof api.answerForm>[1]) => {
+    haptic.success();
+    setSent(true);
+    setError(null);
+    api.answerForm(form.id, answer).catch((e: Error) => {
+      setSent(false);
+      setError(e.message);
+    });
+  };
+  const pick = (value: string) => send({ action: "accept", content: { [guard.field]: value } });
+  return (
+    <Card style={{ borderLeftWidth: 3, borderLeftColor: t.c.warn }}>
+      <View accessibilityLabel={guardTitle(guard)} style={{ gap: 8 }}>
+        <Text style={{ ...baseFont(t), ...font(t, "sans", 700, t.base.size), lineHeight: t.base.lineHeight }}>{guardTitle(guard)}</Text>
+        <Text style={{ ...font(t, "mono", 400, 12, lh), color: t.c.dim }} selectable>{guard.call}</Text>
+        <Text style={{ ...baseFont(t), color: t.c.text }} selectable>{guard.reason}</Text>
+        {guard.paths.length > 0 ? <Text style={{ ...font(t, "mono", 400, 12, lh), color: t.c.dim }} selectable>{guard.paths.join(", ")}</Text> : null}
+        {error ? (
+          <Banner kind="bad" style={{ marginBottom: 0 }}>
+            <Text style={{ ...font(t, "sans", 400, 12, lh), color: bannerText(t, "bad") }}>{error}</Text>
+          </Banner>
+        ) : null}
+        <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 }}>
+          <ContentButton kind="ghost" title="Deny" disabled={sent} onPress={() => (guard.deny ? pick(guard.deny) : send({ action: "decline" }))} />
+          {guard.allowSession ? <ContentButton title="Allow for this session" disabled={sent} onPress={() => pick(guard.allowSession!)} /> : null}
+          {guard.allowOnce ? <ContentButton kind="primary" title="Allow once" disabled={sent} onPress={() => pick(guard.allowOnce!)} /> : null}
+        </View>
+      </View>
+    </Card>
+  );
+}
+
+/** A guard's block under the call it refused, as on the web (client-web chat/Transcript.tsx GuardBlockCard). */
+export function GuardBlockCard({ block }: { block: GuardFacts }) {
+  const t = useTheme();
+  const lh = Math.round((t.base.lineHeight / t.base.size) * 100) / 100;
+  return (
+    <Card style={{ borderLeftWidth: 3, borderLeftColor: t.c.warn, marginTop: 4 }}>
+      <View accessibilityLabel={guardTitle(block)} style={{ gap: 6 }}>
+        <Text style={{ ...baseFont(t), ...font(t, "sans", 700, t.base.size), lineHeight: t.base.lineHeight }}>{guardTitle(block)}</Text>
+        <Text style={{ ...font(t, "mono", 400, 12, lh), color: t.c.dim }} selectable>{block.call}</Text>
+        <Text style={{ ...baseFont(t), color: t.c.text }} selectable>{block.reason}</Text>
+        {block.paths.length > 0 ? <Text style={{ ...font(t, "mono", 400, 12, lh), color: t.c.dim }} selectable>{block.paths.join(", ")}</Text> : null}
       </View>
     </Card>
   );

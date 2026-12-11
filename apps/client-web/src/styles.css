@@ -506,6 +506,11 @@ button.example:hover:not(:disabled) { color: var(--text); background: var(--acce
 .approvals { display: flex; flex-direction: column; gap: 10px; padding: 10px 16px 0; max-height: 50vh; overflow: auto; }
 .approval.card { border-color: var(--accent-line); background: var(--accent-wash); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
 .approval-head { display: flex; align-items: baseline; gap: 10px; }
+/* An inset stripe rather than a border: the editor themes clear card borders. */
+.guard-card { box-shadow: inset 3px 0 0 var(--warn); }
+.tool-with-images > .guard-card, .steps-fold > .guard-card { margin: 4px 0 2px; padding: 8px 12px 8px 14px; }
+.guard-reason { margin: 6px 0 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.guard-paths { overflow-wrap: anywhere; }
 .form-message { white-space: pre-wrap; max-height: 240px; overflow: auto; font-size: 12px; margin: 6px 0; }
 /* A form: a column of fields, each its name, a line on what it is for, then its control, all flush left. */
 .form-fields { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
