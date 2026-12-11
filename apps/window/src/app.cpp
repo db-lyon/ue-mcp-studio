@@ -67,7 +67,9 @@ const wchar_t* kUninstallKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\U
 const wchar_t* kWebView2Download = L"https://developer.microsoft.com/microsoft-edge/webview2/";
 /** The machine report versions this app reads (ue-mcp's MACHINE_REPORT_VERSION). */
 constexpr int kReportVersion = 1;
-constexpr int kNodeMajorMin = 20;
+// The oldest Node.js Studio runs on: its durable runtime uses node:sqlite and declares engines.node >=22.19.0.
+constexpr int kNodeMajorMin = 22;
+constexpr int kNodeMinorMin = 19;
 constexpr UINT kReply = WM_APP + 1;
 /** A watched file changed (watch.h); the page hears of it once the burst settles. */
 constexpr UINT kChanged = WM_APP + 2;
@@ -207,6 +209,14 @@ void probeNode() {
 int nodeMajor(const std::string& v) {
   size_t i = v.size() && v[0] == 'v' ? 1 : 0;
   return atoi(v.c_str() + i);
+}
+
+/** Whether a "v22.19.0" version is at least kNodeMajorMin.kNodeMinorMin. */
+bool nodeNewEnough(const std::string& v) {
+  int major = nodeMajor(v);
+  if (major != kNodeMajorMin) return major > kNodeMajorMin;
+  size_t dot = v.find('.');
+  return dot != std::string::npos && atoi(v.c_str() + dot + 1) >= kNodeMinorMin;
 }
 
 std::wstring npxCmd() {
@@ -1352,12 +1362,9 @@ std::string state() {
     std::lock_guard<std::mutex> g(gLock);
     node.set("found", json::Value::boolean(!gNode.empty()));
     node.set("version", json::Value::str(gNodeVersion));
-    node.set("ok", json::Value::boolean(!gNode.empty() && nodeMajor(gNodeVersion) >= kNodeMajorMin));
+    node.set("ok", json::Value::boolean(!gNode.empty() && nodeNewEnough(gNodeVersion)));
   }
-  json::Value min;
-  min.kind = json::Value::Kind::Number;
-  min.n = kNodeMajorMin;
-  node.set("min", min);
+  node.set("min", json::Value::str(std::to_string(kNodeMajorMin) + "." + std::to_string(kNodeMinorMin)));
   v.set("node", node);
   v.set("winget", json::Value::boolean(!searchPath(L"winget.exe").empty()));
   v.set("channel", json::Value::str(narrow(channelTag())));

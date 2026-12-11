@@ -8,7 +8,7 @@ Studio runs in its own window beside the editor, in a separate process, so the c
 
 Close the project in Unreal, then either:
 
-- **Install UE-MCP Launcher**, [UE-MCP-Setup.exe](https://github.com/db-lyon/ue-mcp-studio/releases/latest/download/UE-MCP-Setup.exe). It installs for your Windows user with no administrator rights, checks for Node.js 20 or newer and offers to install it. The app lists your Unreal projects: choose **Add Studio** on one and it runs the command below. It also launches the editor, opens each project's Studio, shows what has an update across your projects, and lists the ue-mcp daemons running with their logs. It does not hold the chat, which stays in each project's Studio.
+- **Install UE-MCP Launcher**, [UE-MCP-Setup.exe](https://github.com/db-lyon/ue-mcp-studio/releases/latest/download/UE-MCP-Setup.exe). It installs for your Windows user with no administrator rights, checks for Node.js 22.19 or newer and offers to install it. The app lists your Unreal projects: choose **Add Studio** on one and it runs the command below. It also launches the editor, opens each project's Studio, shows what has an update across your projects, and lists the ue-mcp daemons running with their logs. It does not hold the chat, which stays in each project's Studio.
 - **Or run one command** in your project folder, the one holding the `.uproject`:
 
   ```bash

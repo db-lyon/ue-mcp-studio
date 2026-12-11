@@ -180,12 +180,12 @@ export const APP_SCENARIOS: Record<string, AppScenario> = {
   },
   "app-node-missing": {
     title: "Node.js is not installed: what it is for, and installing it with consent, unticked.",
-    state: { node: { found: false, version: "", ok: false, min: 20 } },
+    state: { node: { found: false, version: "", ok: false, min: "22.19" } },
     report: { ok: false, reason: "node" },
   },
   "app-node-old": {
-    title: "Node.js is older than ue-mcp needs, and winget is not on this computer.",
-    state: { node: { found: true, version: "v18.19.0", ok: false, min: 20 }, winget: false },
+    title: "Node.js is older than Studio needs, and winget is not on this computer.",
+    state: { node: { found: true, version: "v18.19.0", ok: false, min: "22.19" }, winget: false },
     report: { ok: false, reason: "node" },
   },
   "app-ue-mcp-old": {
@@ -315,7 +315,7 @@ export const APP_SCENARIOS: Record<string, AppScenario> = {
   },
   "setup-node-missing": {
     title: "Setup: Node.js is missing, with the winget box unticked.",
-    state: { mode: "setup", installed: null, compare: undefined, node: { found: false, version: "", ok: false, min: 20 } },
+    state: { mode: "setup", installed: null, compare: undefined, node: { found: false, version: "", ok: false, min: "22.19" } },
   },
   "setup-upgrade": {
     title: "Setup: an older UE-MCP is installed, so setup offers the update.",
@@ -348,7 +348,7 @@ export const APP_SCENARIOS: Record<string, AppScenario> = {
 export const BASE_STATE: HostState = {
   mode: "app",
   version: "0.1.35",
-  node: { found: true, version: "v22.11.0", ok: true, min: 20 },
+  node: { found: true, version: "v22.11.0", ok: true, min: "22.19" },
   winget: true,
   channel: "latest",
   installDir: "C:\\Users\\dana\\AppData\\Local\\Programs\\UE-MCP",

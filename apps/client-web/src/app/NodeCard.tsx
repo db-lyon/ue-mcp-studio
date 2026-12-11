@@ -6,8 +6,8 @@ export const NODE_DOWNLOAD = "https://nodejs.org/en/download";
 /** One line on Node.js as this computer has it. */
 export function nodeLine(state: HostState): string {
   if (state.node.ok) return `Node.js ${state.node.version} is installed.`;
-  if (state.node.found) return `This computer has Node.js ${state.node.version || "older than " + state.node.min}, and ue-mcp needs ${state.node.min} or newer.`;
-  return `Node.js is not installed. ue-mcp needs ${state.node.min} or newer.`;
+  if (state.node.found) return `This computer has Node.js ${state.node.version || "older than " + state.node.min}, and Studio needs ${state.node.min} or newer.`;
+  return `Node.js is not installed. Studio needs ${state.node.min} or newer.`;
 }
 
 /**

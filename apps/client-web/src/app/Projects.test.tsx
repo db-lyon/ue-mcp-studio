@@ -7,7 +7,7 @@ import type { MachineProject, MachineReport } from "./model";
 import { resetIdes, resetReports, resetWork, WATCH_UPDATE } from "./actions";
 
 const STATE: HostState = {
-  mode: "app", version: "0.1.35", node: { found: true, version: "v22.11.0", ok: true, min: 20 }, winget: true, channel: "latest",
+  mode: "app", version: "0.1.35", node: { found: true, version: "v22.11.0", ok: true, min: "22.19" }, winget: true, channel: "latest",
   installDir: "C:\\Apps\\UE-MCP", installed: { version: "0.1.35", dir: "C:\\Apps\\UE-MCP" }, compare: "same",
 };
 
