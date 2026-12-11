@@ -12,6 +12,8 @@ const PATHS = {
   cancel: "M4 4l8 8M12 4l-8 8",
   edit: "M10.5 2.5l3 3L6 13H3v-3z",
   trash: "M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5",
+  copy: "M5.5 7A1.5 1.5 0 0 1 7 5.5h5A1.5 1.5 0 0 1 13.5 7v5a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 12zM10.5 3.5v-.5A1.5 1.5 0 0 0 9 1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5",
+  check: "M3.5 8.5l3 3 6-7",
 } as const;
 const FILLED = new Set(["play", "stop"]);
 

@@ -114,6 +114,9 @@ describe("the resolution store", () => {
   });
 });
 
+/** The buttons a reply shows other than its copy controls: its asset links. */
+const assetButtons = () => screen.queryAllByRole("button").filter((b) => !/^Cop(y|ied)/.test(b.getAttribute("aria-label") ?? ""));
+
 describe("asset links in the transcript", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => {
@@ -153,7 +156,7 @@ describe("asset links in the transcript", () => {
     const { wrap } = withStore({});
     render(wrap(<Reply text="See [the engine type](/Script/Engine.Actor) and [this](/Game/A/B.uasset)." />));
     expect(document.querySelector("a")).toBeNull();
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(assetButtons()).toEqual([]);
     expect(screen.getByText(/See the engine type and this\./)).toBeTruthy();
   });
 
@@ -189,7 +192,7 @@ describe("asset links in the transcript", () => {
     const { wrap } = withStore({ BP_A: { status: "resolved", paths: ["/Game/BP_A.BP_A"] } });
     render(wrap(<Reply text={"```\nBP_A\n```"} />));
     await act(() => vi.advanceTimersByTimeAsync(20));
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(assetButtons()).toEqual([]);
   });
 
   it("falls back to the chooser for a name still ambiguous, and reports the miss", async () => {
