@@ -118,6 +118,22 @@ describe("a Studio call's dialog", () => {
     expect(broker.state().dialogs).toEqual([]);
   });
 
+  it("tells the agent the user's press on the card was their decision, so it does not retry (#187)", async () => {
+    const { broker, s, host, setNext } = setup();
+    setNext(async (_c, _a, opts) => {
+      const answer = opts?.dialogPrompt?.(request());
+      vi.advanceTimersByTime(1000);
+      await broker.answer(broker.state().dialogs[0].id, { answer: "press", button: "Cancel" });
+      await answer;
+      return { isError: true, content: [{ type: "text", text: "The call was cancelled." }] };
+    });
+    const r = await broker.wrap(host, s.id).callAction("editor", "play_in_editor", {});
+    expect(r.content.map((c) => c.text).join("\n")).toMatch(/user answered the editor's dialog "Save Content" with Cancel.*do not repeat the call/s);
+    setNext(async () => ok());
+    const next = await broker.wrap(host, s.id).callAction("level", "save", {});
+    expect(next.content).toHaveLength(1);
+  });
+
   it("refuses a button the dialog does not have", async () => {
     const { broker, s } = setup();
     void broker.prompt(s.id, "editor", "stop_editor", request());
