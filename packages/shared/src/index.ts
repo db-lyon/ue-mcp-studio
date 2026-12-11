@@ -1017,6 +1017,8 @@ export interface PendingForm {
   message: string;
   fields: Record<string, FormField>;
   required: string[];
+  /** Set on a ue-mcp guard's override form, from its _meta: the card shows it as a guard card (#163). */
+  guard?: import("./guard.js").GuardFacts | null;
   /** The agent's ask_user card, drawn as its questions by a client that knows it (askUserForm). */
   ask?: AskCard;
 }
@@ -1124,3 +1126,4 @@ export * from "./video.js";
 export * from "./viewport.js";
 export * from "./feedback.js";
 export * from "./ask-user.js";
+export * from "./guard.js";

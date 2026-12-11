@@ -495,6 +495,28 @@ function withStopEditor(): SessionDetail {
   };
 }
 
+/** A guard blocked one delete, and asks whether to let the next one past it (#163). */
+function withGuard(): SessionDetail {
+  const d = detail("Clean up the old door assets", []);
+  return {
+    ...d,
+    status: "running",
+    transcript: [
+      { kind: "user", text: "Delete the old door blueprints.", at: ago(2) },
+      { kind: "tool", call: { id: "g-1", name: "ue_mcp", input: { action: "call", category: "asset", method: "delete", args: { assetPath: "/Game/Props/Door/BP_Door_Old" } }, outcome: "error", startedAt: ago(2), endedAt: ago(2), result: "Error [WRITE_BLOCKED]: guard 'no-deletes' blocked (delete_asset) on Content/Props/Door/BP_Door_Old.uasset: deleting assets needs a review in this project" } },
+      { kind: "tool", call: { id: "g-2", name: "ue_mcp", input: { action: "call", category: "asset", method: "delete", args: { assetPath: "/Game/Props/Door/BP_Door_Older" } }, outcome: "pending", startedAt: ago(1) } },
+    ],
+  };
+}
+
+const GUARD_FORM = {
+  id: "form-guard", sessionId: SESSION_ID, call: "asset(delete)", at: new Date().toISOString(),
+  message: "Guard review-deletes blocked asset(delete): deleting assets needs a review in this project. Allow this call?",
+  fields: { decision: { type: "string", title: "Decision", enum: ["allow", "allow_session", "deny"], enumNames: ["Allow this call", "Allow for this session", "Deny"], default: "deny" } },
+  required: ["decision"],
+  guard: { guard: "review-deletes", call: "asset(delete)", reason: "deleting assets needs a review in this project", paths: ["Content/Props/Door/BP_Door_Older.uasset"] },
+};
+
 const dialogScene = (title: string, dialog: EditorDialog): Scenario => ({
   title,
   hash: `#/chat/${SESSION_ID}`,
@@ -784,6 +806,12 @@ export const SCENARIOS: Record<string, Scenario> = {
   "reply-image-loading": { title: "A reply's capture loading: the poster frame in its tile, with how far the 11.8 MB file has come", hash: `#/chat/${SESSION_ID}`, session: withReplyImage("Loading_Sequence"), waitFor: { selector: ".md-image-bar > span", timeout: 5000 } },
   "reply-image-failed": { title: "A reply's capture that did not load: the tile kept, with the caption and Retry", hash: `#/chat/${SESSION_ID}`, session: withReplyImage("Failed_Sequence"), waitFor: { selector: ".md-image-tile.is-failed", timeout: 3000 } },
   "reply-image-legacy": { title: "A reply from an older Studio, without the capture's size: a 16:9 tile the GIF is fitted into", hash: `#/chat/${SESSION_ID}`, session: withReplyImage("Legacy_Sequence", true), waitFor: { selector: ".md-image-tile.is-loaded", timeout: 5000 } },
+  "guard-cards": {
+    title: "A ue-mcp guard in the chat: the block card under a delete the no-deletes guard refused, and review-deletes asking whether to allow the next one, with Allow once, Allow for this session and Deny.",
+    hash: `#/chat/${SESSION_ID}`,
+    session: withGuard(),
+    get: (p) => (p === "/v1/ext/studio/forms" ? { forms: [GUARD_FORM] } : undefined),
+  },
   "dialog-save-content": dialogScene("The Save Content prompt put to you: the caption, the packages as a table you tick, and the dialog's own buttons once", saveContentDialog("asking")),
   "dialog-save-content-agent": dialogScene("The Save Content prompt while the agent decides: the table's ticks read only, Answer it yourself", saveContentDialog("agent")),
   "dialog-save-content-flat": dialogScene("The Save Content prompt from a ue-mcp that sends no structure: its text, without the button labels, and the rows to tick", saveContentDialog("asking", false)),

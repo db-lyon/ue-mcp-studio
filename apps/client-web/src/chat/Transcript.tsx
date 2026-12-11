@@ -1,7 +1,7 @@
 import { createContext, memo, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { api } from "../api";
 import { MentionText } from "./MentionMenu";
-import { lineDiff, type Attachment, type TranscriptEntry, type TurnStatus } from "@ue-mcp-studio/shared";
+import { guardBlockOf, guardTitle, lineDiff, type Attachment, type GuardFacts, type TranscriptEntry, type TurnStatus } from "@ue-mcp-studio/shared";
 import { DiffView } from "./Diff";
 import { useAgents, useAsked } from "./asked";
 import type { ReplyImageInfo, SessionAgent } from "@ue-mcp-studio/shared";
@@ -415,6 +415,11 @@ export function StepsFold({ calls }: { calls: Call[] }) {
         {live && <span className="steps-live" title={toolTitle(live)}><span>{stepActivity(live)}</span></span>}
       </button>
       {open && <div className="steps-list">{calls.map((c) => <ToolCall key={c.id} call={c} />)}</div>}
+      {/* A guard's block stays in view with the steps folded (#163); opened, it shows under its call instead. */}
+      {!open && calls.map((c) => {
+        const block = c.outcome === "error" && c.result ? guardBlockOf(c.result) : null;
+        return block ? <GuardBlockCard key={c.id} block={block} /> : null;
+      })}
     </div>
   );
 }
@@ -627,12 +632,28 @@ export function ToolCall({ call }: { call: Call }) {
       )}
     </details>
   );
-  // A closed call hides what is inside it; the images it showed stay in view under it.
-  if (!call.images?.length) return details;
+  // A call a ue-mcp guard blocked shows the block in view, not only inside the closed call (#163).
+  const block = call.outcome === "error" && call.result ? guardBlockOf(call.result) : null;
+  if (!call.images?.length && !block) return details;
   return (
     <div className="tool-with-images">
       {details}
-      <ShownImages files={call.images} />
+      {block && <GuardBlockCard block={block} />}
+      {call.images?.length ? <ShownImages files={call.images} /> : null}
+    </div>
+  );
+}
+
+/** A guard's block: which guard, the call, the files it would have written and why. No buttons: the call is already refused. */
+export function GuardBlockCard({ block }: { block: GuardFacts }) {
+  return (
+    <div className="guard-card card" role="note" aria-label={guardTitle(block)}>
+      <div className="approval-head">
+        <strong>{guardTitle(block)}</strong>
+        <span className="dim small mono">{block.call}</span>
+      </div>
+      <p className="guard-reason">{block.reason}</p>
+      {block.paths.length > 0 && <div className="dim small mono guard-paths">{block.paths.join(", ")}</div>}
     </div>
   );
 }

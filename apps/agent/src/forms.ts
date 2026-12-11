@@ -17,11 +17,13 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { DaemonExtensionApi } from "ue-mcp/daemon";
-import { askAnswers, askRemaining, askUserFields, type AskCard, type PendingForm } from "@ue-mcp-studio/shared";
+import { askAnswers, askRemaining, askUserFields, guardMetaOf, type AskCard, type PendingForm } from "@ue-mcp-studio/shared";
 import { writeFileAtomic } from "./atomic-write.js";
 
 export interface ElicitParams {
   message: string;
+  /** Context for a form shown as its own card, such as a guard's override (ue-mcp/guard). */
+  _meta?: Record<string, unknown>;
   requestedSchema: { type: "object"; properties: Record<string, unknown>; required?: string[] };
 }
 export type ElicitResult = { action: "accept"; content: Record<string, unknown> } | { action: "decline" | "cancel" };
@@ -52,11 +54,13 @@ export class FormBroker {
   ask(sessionId: string, call: string, params: ElicitParams, signal?: AbortSignal, ask?: AskCard): Promise<ElicitResult> {
     if (signal?.aborted) return Promise.resolve({ action: "cancel" });
     const id = crypto.randomUUID();
+    const guard = guardMetaOf(params._meta);
     const form: PendingForm = {
       id, sessionId, call, at: this.now(),
       message: params.message,
       fields: params.requestedSchema.properties as PendingForm["fields"],
       required: params.requestedSchema.required ?? [],
+      ...(guard ? { guard } : {}),
       ...(ask ? { ask } : {}),
     };
     return new Promise((resolve) => {

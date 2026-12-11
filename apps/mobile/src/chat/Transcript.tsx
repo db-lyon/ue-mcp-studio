@@ -8,7 +8,8 @@
 import { createContext, memo, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { FlatList, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle } from "react-native";
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
-import { lineDiff, type Attachment, type ReplyImageInfo, type SessionAgent, type TranscriptEntry, type TurnStatus } from "@ue-mcp-studio/shared";
+import { guardBlockOf, lineDiff, type Attachment, type ReplyImageInfo, type SessionAgent, type TranscriptEntry, type TurnStatus } from "@ue-mcp-studio/shared";
+import { GuardBlockCard } from "../screens/chat/items/Forms";
 import {
   EARLIER_ENTRIES,
   IMAGE_LOAD_FAILED,
@@ -884,7 +885,13 @@ export function StepsFold({ calls }: { calls: Call[] }) {
         <View style={{ marginLeft: 6, paddingLeft: 8, borderLeftWidth: 1, borderLeftColor: t.c.line }}>
           {calls.map((c) => <ToolCall key={c.id} call={c} />)}
         </View>
-      ) : null}
+      ) : (
+        // A guard's block stays in view with the steps folded (#163); opened, it shows under its call instead.
+        calls.map((c) => {
+          const block = c.outcome === "error" && c.result ? guardBlockOf(c.result) : null;
+          return block ? <GuardBlockCard key={c.id} block={block} /> : null;
+        })
+      )}
     </View>
   );
 }
@@ -1197,12 +1204,14 @@ export function ToolCall({ call }: { call: Call }) {
       ) : null}
     </View>
   );
-  // A closed call hides what is inside it; the images it showed stay in view under it.
-  if (!call.images?.length) return details;
+  // A closed call hides what is inside it; the images it showed, and a guard's block (#163), stay in view under it.
+  const block = call.outcome === "error" && call.result ? guardBlockOf(call.result) : null;
+  if (!call.images?.length && !block) return details;
   return (
     <View>
       {details}
-      <ShownImages files={call.images} />
+      {block ? <GuardBlockCard block={block} /> : null}
+      {call.images?.length ? <ShownImages files={call.images} /> : null}
     </View>
   );
 }

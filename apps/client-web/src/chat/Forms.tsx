@@ -1,5 +1,5 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
-import { askAnswersOnPress, askContent, askOwn, askToggle, askUserForm, type AskCard as AskCardSpec, type AskDraft, type FormField, type PendingForm } from "@ue-mcp-studio/shared";
+import { askAnswersOnPress, askContent, askOwn, askToggle, askUserForm, guardOverrideOf, guardTitle, type AskCard as AskCardSpec, type AskDraft, type FormField, type GuardOverride, type PendingForm } from "@ue-mcp-studio/shared";
 import { api } from "../api";
 import type { DaemonState } from "../state";
 import { ASK_COPY, askHeading, askOwnLabel, askSendLabel, formContent, formInitial } from "@ue-mcp-studio/client-core";
@@ -23,7 +23,9 @@ export function FormCards({ forms }: { forms: PendingForm[] }) {
     <div className="approvals" role="region" aria-label="Waiting for your answer">
       {forms.map((f) => {
         const card = askUserForm(f);
-        return card ? <AskCard key={f.id} form={f} card={card} /> : <FormCard key={f.id} form={f} />;
+        if (card) return <AskCard key={f.id} form={f} card={card} />;
+        const guard = guardOverrideOf(f);
+        return guard ? <GuardOverrideCard key={f.id} form={f} guard={guard} /> : <FormCard key={f.id} form={f} />;
       })}
     </div>
   );
@@ -278,6 +280,42 @@ export function AskCard({ form, card }: { form: PendingForm; card: AskCardSpec }
         <span className="spacer" />
         <button className="ghost" disabled={sent} onClick={() => send({ action: "decline" })}>{card.later ? ASK_COPY.dismiss : ASK_COPY.decline}</button>
         {(!once || card.questions[0].other) && <button className="primary" disabled={sent || answered === 0} onClick={submit}>{askSendLabel(answered, total)}</button>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A guard that lets a person allow a call it blocked (#163): which guard, the
+ * call, the files and the reason, with Allow once, Allow for this session
+ * (when the guard offers it) and Deny.
+ */
+export function GuardOverrideCard({ form, guard }: { form: PendingForm; guard: GuardOverride }) {
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const send = (answer: Parameters<typeof api.answerForm>[1]) => {
+    setSent(true);
+    setError(null);
+    api.answerForm(form.id, answer).catch((e: Error) => {
+      setSent(false);
+      setError(e.message);
+    });
+  };
+  const pick = (value: string) => send({ action: "accept", content: { [guard.field]: value } });
+  return (
+    <div className="approval-card guard-card card" role="group" aria-label={guardTitle(guard)}>
+      <div className="approval-head">
+        <strong>{guardTitle(guard)}</strong>
+        <span className="dim small mono">{guard.call}</span>
+      </div>
+      <p className="guard-reason">{guard.reason}</p>
+      {guard.paths.length > 0 && <div className="dim small mono guard-paths">{guard.paths.join(", ")}</div>}
+      {error && <div className="banner bad small">{error}</div>}
+      <div className="row form-actions">
+        <span className="spacer" />
+        <button className="ghost" disabled={sent} onClick={() => (guard.deny ? pick(guard.deny) : send({ action: "decline" }))}>Deny</button>
+        {guard.allowSession && <button disabled={sent} onClick={() => pick(guard.allowSession!)}>Allow for this session</button>}
+        {guard.allowOnce && <button className="primary" disabled={sent} onClick={() => pick(guard.allowOnce!)}>Allow once</button>}
       </div>
     </div>
   );
