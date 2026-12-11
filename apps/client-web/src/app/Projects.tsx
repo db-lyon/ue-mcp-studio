@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Machine } from "./App";
 import { host, type IdeInfo } from "./native";
 import { beforeLaunch, consentCopy, consentHolders, type ProblemCopy } from "@ue-mcp-studio/client-core";
-import { actionsOf, engineBlocked, filterProjects, ideButton, ideOpens, installedKey, listReadAt, nameHint, running, updatesOf, versionsOf, type MachineProject } from "./model";
+import { actionsOf, engineBlocked, filterProjects, ideButton, ideOpens, installedKey, listReadAt, nameHint, running, updateRoute, updatesOf, versionsOf, type MachineProject } from "./model";
 import { JobOutput } from "./NodeCard";
 import { useBusy } from "./busy";
 import { Busy } from "./BusyLabel";
@@ -153,7 +153,7 @@ function UpdateAllCard({ m, projects, busy }: { m: Machine; projects: MachinePro
           })}
         </tbody>
       </table>
-      {!run && <p className="dim small app-card-line">A project with Studio updates in its own Studio, which waits for running turns. One without Studio runs ue-mcp update, after Unreal has closed it.</p>}
+      {!run && <p className="dim small app-card-line">A project with Studio updates in its own Studio, which waits for running turns. When its daemon and editor are both closed, it updates from here without opening Studio. One without Studio runs ue-mcp update, after Unreal has closed it.</p>}
     </div>
   );
 }
@@ -195,6 +195,7 @@ function ProjectRow({ p, all, m, work, busy, onOpen }: { p: MachineProject; all:
   const a = actionsOf(p, mine && work?.kind === "install", busy && !mine, m.newest?.pluginEngines);
   const act = projectActions(p, m, work);
   const u = updatesOf(p, m.newest);
+  const route = updateRoute(u, p, m.live, m.verified);
   const hint = nameHint(p, all);
   const engine = engineBlocked(p, m.newest?.pluginEngines);
   const versions = versionsOf(p, m.live, m.report?.ueMcp ?? null);
@@ -233,9 +234,9 @@ function ProjectRow({ p, all, m, work, busy, onOpen }: { p: MachineProject; all:
       </div>
       <div className="app-row-actions">
         {m.verified && u?.via && (
-          // View Updates: a Studio project's updates are on its Studio's Updates card; any other project's on its detail here, beside Update.
-          <button className="primary" disabled={u.via === "studio" && pending("update")} title={u.line} onClick={() => (u.via === "studio" ? void act.update() : onOpen())}>
-            {work?.watching ? <Busy>Updating in Studio</Busy> : pending("update") ? <Busy>{u.via === "studio" ? "Opening" : "Updating"}</Busy> : "View Updates"}
+          // View Updates: a Studio project whose daemon runs has its updates on its Studio's Updates card; any other project's are on its detail here, beside Update.
+          <button className="primary" disabled={route === "window" && pending("update")} title={u.line} onClick={() => (route === "window" ? void act.update() : onOpen())}>
+            {work?.watching ? <Busy>Updating in Studio</Busy> : pending("update") ? <Busy>{route === "window" ? "Opening" : "Updating"}</Busy> : "View Updates"}
           </button>
         )}
         {a.openStudio && (
@@ -388,7 +389,7 @@ export function WorkPanel({ p, work, act }: { p: MachineProject; work: Work | nu
   if (!work.job) return null;
   return (
     <div className="app-row-work">
-      <JobOutput job={work.job} title={workTitle(work.kind, work.job, p.name)} />
+      <JobOutput job={work.job} title={workTitle(work.kind, work.job, p.name, work.part)} />
       {work.done && work.job.ok && work.kind === "install" && <p className="muted small">Studio opens from the Studio button on the editor toolbar, or from Open Studio here.</p>}
       {work.done && (
         <div className="row">

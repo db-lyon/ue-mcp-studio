@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Machine } from "./App";
 import { host, type LastCrash } from "./native";
-import { BRIDGE_MODE_NAME, FIRST_BINARY_ENGINE, actionsOf, bridgeModeLine, bridgeModeOf, bridgeModes, channelLabel, defaultBridgeMode, engineBlocked, listReadAt, nameHint, running, updateHow, updatesOf, uptime, type BridgeMode, type MachineProject } from "./model";
+import { BRIDGE_MODE_NAME, FIRST_BINARY_ENGINE, actionsOf, bridgeModeLine, bridgeModeOf, bridgeModes, channelLabel, defaultBridgeMode, engineBlocked, listReadAt, nameHint, running, updateHow, updateRoute, updatesOf, uptime, type BridgeMode, type MachineProject } from "./model";
 import { connectedTo, installing, projectActions, useInstallReport, useWorks } from "./actions";
 import { useBusy } from "./busy";
 import { Busy } from "./BusyLabel";
@@ -22,6 +22,7 @@ export function ProjectDetail({ p, m, onBack }: { p: MachineProject; m: Machine;
   const engine = engineBlocked(p, m.newest?.pluginEngines);
   const act = projectActions(p, m, work);
   const u = updatesOf(p, m.newest);
+  const route = updateRoute(u, p, m.live, m.verified);
   const hint = nameHint(p, m.report?.projects ?? []);
   const pending = (k: string) => work?.kind === k && !work.error && !work.done && !work.beforeLaunch && !work.consent;
   const [removing, run] = useBusy();
@@ -93,11 +94,11 @@ export function ProjectDetail({ p, m, onBack }: { p: MachineProject; m: Machine;
             <ul>
               {u.waiting.map((x) => <li key={x.part} className="small">{x.installs}</li>)}
             </ul>
-            <p className="dim small">{updateHow(u, p)}</p>
+            <p className="dim small">{updateHow(u, p, route)}</p>
             <div className="row">
               <span className="spacer" />
-              <button className="primary" disabled={(u.via === "ue-mcp" && (p.editor.running || busy)) || pending("update")} onClick={() => void act.update()}>
-                {work?.watching ? <Busy>Updating in Studio</Busy> : pending("update") ? <Busy>{u.via === "studio" ? "Opening Studio" : "Updating"}</Busy> : u.via === "studio" ? "Update in Studio" : "Update"}
+              <button className="primary" disabled={(route === "ue-mcp" && p.editor.running) || (route !== "window" && busy) || pending("update")} onClick={() => void act.update()}>
+                {work?.watching ? <Busy>Updating in Studio</Busy> : pending("update") ? <Busy>{route === "window" ? "Opening Studio" : "Updating"}</Busy> : route === "window" ? "Update in Studio" : "Update"}
               </button>
             </div>
           </div>

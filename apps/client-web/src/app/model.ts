@@ -311,8 +311,35 @@ export function updatesOf(p: MachineProject, newest: Newest | null): ProjectUpda
   return { parts, waiting, via, unchecked, pill: "Up to date", tone: "ok", line: `Up to date on ${channelLabel(newest.channel ?? "stable")}.` };
 }
 
+/**
+ * How Update runs for a project (#363):
+ * - "window": in the project's Studio, which waits for running turns and asks
+ *   the sessions using the editor.
+ * - "direct": for a project with Studio whose daemon is not running and whose
+ *   editor is closed, from this app with no window, by ue-mcp update
+ *   --apply-only for the bridge plugin and ue-mcp install studio for Studio
+ *   and the editor plugin. Nothing is using the files those replace.
+ * - "ue-mcp": a project without Studio, by ue-mcp update --apply-only.
+ * Until this session's read is in, or while the daemon's state is unknown, a
+ * Studio project takes the window, which works either way.
+ */
+export type UpdateRoute = "window" | "direct" | "ue-mcp";
+
+export function updateRoute(u: ProjectUpdates | null, p: MachineProject, live: Record<string, Live> | null, verified: boolean): UpdateRoute | null {
+  if (!u?.via) return null;
+  if (u.via === "ue-mcp") return "ue-mcp";
+  return verified && !p.editor.running && !running(p, live) ? "direct" : "window";
+}
+
 /** What Update does for this project, said before it runs. */
-export function updateHow(u: ProjectUpdates, p: MachineProject): string {
+export function updateHow(u: ProjectUpdates, p: MachineProject, route: UpdateRoute | null = null): string {
+  if (route === "direct") {
+    const steps = [
+      u.waiting.some((x) => x.part === "bridge") ? "ue-mcp update --apply-only" : "",
+      u.waiting.some((x) => x.part === "studio" || x.part === "plugin") ? "ue-mcp install studio" : "",
+    ].filter(Boolean);
+    return `Runs ${steps.join(", then ")} for ${p.name}. Its daemon is not running, so Studio does not open.`;
+  }
   if (u.via === "studio") return `Opens ${p.name}'s Studio on its Updates card, which installs each part in turn.`;
   if (u.via === "ue-mcp") return p.editor.running ? `Close ${p.name} in Unreal first: the bridge plugin cannot be replaced while the editor has it loaded.` : `Runs ue-mcp update --apply-only for ${p.name}.`;
   return "";

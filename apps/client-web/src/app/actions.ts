@@ -9,7 +9,7 @@ import type { StatusReport } from "ue-mcp/daemon";
 import { beforeLaunch, consentAskOf, readRebuild, type ConsentAsk, type ProblemCopy } from "@ue-mcp-studio/client-core";
 import type { Machine } from "./App";
 import { follow, host, type IdeInfo, type JobState } from "./native";
-import { bridgeModeOf, defaultBridgeMode, installedKey, updatesOf, type BridgeMode, type MachineProject } from "./model";
+import { bridgeModeOf, defaultBridgeMode, installedKey, updateRoute, updatesOf, type BridgeMode, type MachineProject } from "./model";
 
 /** Where a project's Studio opens to run its update: Settings, General, the Updates card. */
 export const UPDATES_LOCATION = "#/settings/general";
@@ -37,6 +37,8 @@ export interface Work {
   confirm?: string;
   /** Update was handed to the project's Studio, and the list is read again until its versions change. */
   watching?: boolean;
+  /** An update run from this app with no daemon: "studio" while ue-mcp install studio updates Studio and the editor plugin. */
+  part?: "studio";
   needsFiles?: NeedsFiles;
   /** Launch editor found a problem that makes Unreal ask to rebuild on launch, and waits for Rebuild or Launch anyway. */
   beforeLaunch?: ProblemCopy;
@@ -185,12 +187,13 @@ export async function connectedTo(key: string): Promise<string> {
 /** The actions for one project. */
 export function projectActions(p: MachineProject, m: Machine, current: Work | null) {
   const set = (w: Work | null) => setWork(p.key, w);
-  const runJob = async (kind: WorkKind, start: Promise<{ ok: boolean; job?: number; error?: string }> | undefined, failed: string) => {
-    set({ kind, job: { running: true, ok: false, lines: [] } });
+  const runJob = async (kind: WorkKind, start: Promise<{ ok: boolean; job?: number; error?: string }> | undefined, failed: string, part?: Work["part"]) => {
+    const of = part ? { part } : {};
+    set({ kind, ...of, job: { running: true, ok: false, lines: [] } });
     const started = await start;
-    if (!started?.ok || !started.job) return set({ kind, error: started?.error ?? failed });
-    const end = await follow(started.job, (job) => set({ kind, job }));
-    set({ kind, job: end, done: true });
+    if (!started?.ok || !started.job) return set({ kind, ...of, error: started?.error ?? failed });
+    const end = await follow(started.job, (job) => set({ kind, ...of, job }));
+    set({ kind, ...of, job: end, done: true });
     void m.refresh();
     return end;
   };
@@ -303,8 +306,22 @@ export function projectActions(p: MachineProject, m: Machine, current: Work | nu
     reveal: () => void host()?.reveal({ uproject: p.uproject }),
     update: async () => {
       const u = updatesOf(p, m.newest);
-      if (!u?.via) return;
-      if (u.via === "studio") {
+      const route = updateRoute(u, p, m.live, m.verified);
+      if (!u?.via || !route) return;
+      if (route === "direct") {
+        // No daemon and no editor: the parts are installed from here, so no Studio window opens (#363).
+        const version = m.newest?.ueMcp;
+        if (u.waiting.some((x) => x.part === "bridge")) {
+          if (!version) return;
+          const end = await runJob("update", host()?.updatebridge({ uproject: p.uproject, version }), "The update did not start.");
+          if (!end?.ok) return;
+        }
+        if (u.waiting.some((x) => x.part === "studio" || x.part === "plugin")) {
+          await runJob("update", host()?.install({ uproject: p.uproject }), "The update did not start.", "studio");
+        }
+        return;
+      }
+      if (route === "window") {
         set({ kind: "update" });
         const r = await host()?.openstudio({ key: p.key, uproject: p.uproject, location: UPDATES_LOCATION });
         if (!r?.ok) return set({ kind: "update", error: r?.error ?? "Studio did not open." });
@@ -377,7 +394,8 @@ export async function updateAll(projects: MachineProject[], m: Machine): Promise
       mark(p.key, { state: "skipped", note: `Close ${now.name} in Unreal, then update it: the bridge plugin cannot be replaced while the editor has it loaded.` });
       continue;
     }
-    mark(p.key, { state: "running", note: u.via === "studio" ? `Updating in ${now.name}'s Studio` : "Running ue-mcp update" });
+    const route = updateRoute(u, now, m.live, m.verified);
+    mark(p.key, { state: "running", note: route === "window" ? `Updating in ${now.name}'s Studio` : route === "direct" ? "Updating without Studio, since its daemon is not running" : "Running ue-mcp update" });
     const before = installedKey(now);
     await projectActions(now, m, null).update();
     const w = works[p.key];
@@ -386,7 +404,7 @@ export async function updateAll(projects: MachineProject[], m: Machine): Promise
     if (w?.error) mark(p.key, { state: "failed", note: w.error });
     else if (w?.job && !w.job.ok) mark(p.key, { state: "failed", note: w.job.error ?? "The update failed. Open the project to see its output." });
     else if (after && installedKey(after) !== before) mark(p.key, { state: "done", note: updatesOf(after, m.newest)?.waiting.length ? "Partly updated. Open the project to see what is left." : "Updated." });
-    else mark(p.key, { state: "failed", note: u.via === "studio" ? `${now.name}'s versions did not change. Its Studio may still be updating or waiting for you; open it to see.` : "The versions did not change." });
+    else mark(p.key, { state: "failed", note: route === "window" ? `${now.name}'s versions did not change. Its Studio may still be updating or waiting for you; open it to see.` : "The versions did not change." });
   }
   publishRun({ running: false, entries });
 }
@@ -414,7 +432,8 @@ async function watchUpdate(p: MachineProject, m: Machine): Promise<void> {
 }
 
 /** The job box's title for each action. */
-export function workTitle(kind: WorkKind, job: JobState, name: string): string {
+export function workTitle(kind: WorkKind, job: JobState, name: string, part?: Work["part"]): string {
+  if (kind === "update" && part === "studio") return job.running ? `Updating Studio in ${name}` : job.ok ? "Studio is updated" : "Studio was not updated";
   const t: Record<WorkKind, [string, string, string]> = {
     install: [`Adding Studio to ${name}`, "Studio was added", "Studio was not added"],
     bridge: [`Reinstalling the bridge plugin in ${name}`, "The bridge plugin is reinstalled", "The bridge plugin was not reinstalled"],

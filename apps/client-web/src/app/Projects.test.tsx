@@ -23,6 +23,8 @@ function project(n: number, name: string, dir: string, o: Partial<MachineProject
 
 const withStudio = project(1, "ue_mcp", "C:\\work\\ue-mcp\\tests\\ue_mcp", { extensions: { studio: "0.1.34" }, plugins: [{ name: "UE_MCP_Studio", version: "0.1.8" }] });
 const bare = project(2, "ue_mcp", "C:\\work\\ue-mcp-release\\tests\\ue_mcp");
+/** withStudio's daemon running, so its update goes to its Studio. */
+const STUDIO_LIVE = { [withStudio.key]: { pid: 77, port: 41001, version: "1.4.13" } };
 
 const IDES: IdeInfo = {
   ok: true,
@@ -47,6 +49,7 @@ function fakeHost(o: { newest?: Newest; live?: Record<string, { pid: number; por
     daemon: vi.fn(async ({ path }: { path: string }) => (path === "/v1/health" && o.health ? { status: 200, body: o.health } : { error: "not running" })),
     readlog: vi.fn(async () => "listening on 127.0.0.1:41001"),
     updatebridge: vi.fn(async () => ({ ok: true, job: 7 })),
+    install: vi.fn(async (_: { uproject: string }) => ({ ok: true, job: 11 })),
     openstudio: vi.fn(async () => ({ ok: true })),
     startdaemon: vi.fn(async () => ({ ok: true, job: 8 })),
     stopdaemon: vi.fn(async () => ({ ok: true, job: 9 })),
@@ -428,13 +431,54 @@ describe("the UE-MCP app's Projects", () => {
     expect(screen.getByRole("button", { name: "Update" })).toBeTruthy();
   });
 
-  it("hands a Studio project's update to its Studio", async () => {
-    const h = fakeHost();
+  it("hands a Studio project's update to its Studio while its daemon runs", async () => {
+    const h = fakeHost({ live: STUDIO_LIVE });
     render(<App />);
     const rows = await projectRows();
     await waitFor(() => expect(within(rows[0]).getByRole("button", { name: "View Updates" })).toBeTruthy());
     fireEvent.click(within(rows[0]).getByRole("button", { name: "View Updates" }));
     await waitFor(() => expect(h.openstudio).toHaveBeenCalledWith({ key: withStudio.key, uproject: withStudio.uproject, location: "#/settings/general" }));
+  });
+
+  it("updates a Studio project whose daemon is not running without opening Studio (#363)", async () => {
+    const h = fakeHost();
+    render(<App />);
+    const rows = await projectRows();
+    await waitFor(() => expect(within(rows[0]).getByRole("button", { name: "View Updates" })).toBeTruthy());
+    // View Updates opens the project's detail here, not its Studio.
+    fireEvent.click(within(rows[0]).getByRole("button", { name: "View Updates" }));
+    await screen.findByText("What Update installs");
+    expect(screen.getByText("Runs ue-mcp update --apply-only, then ue-mcp install studio for ue_mcp. Its daemon is not running, so Studio does not open.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    await waitFor(() => expect(h.install).toHaveBeenCalledWith({ uproject: withStudio.uproject }));
+    expect(h.updatebridge).toHaveBeenCalledWith({ uproject: withStudio.uproject, version: "1.4.14" });
+    expect(h.updatebridge.mock.invocationCallOrder[0]).toBeLessThan(h.install.mock.invocationCallOrder[0]);
+    expect(h.openstudio).not.toHaveBeenCalled();
+    expect(h.startdaemon).not.toHaveBeenCalled();
+  });
+
+  it("does not install Studio when the bridge plugin's update failed", async () => {
+    const h = fakeHost();
+    h.job.mockImplementation(async () => ({ running: false, ok: false, lines: ["failed"] }));
+    render(<App />);
+    const rows = await projectRows();
+    fireEvent.click(within(rows[0]).getByTitle("Details for ue_mcp"));
+    await screen.findByText("What Update installs");
+    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    await waitFor(() => expect(h.updatebridge).toHaveBeenCalled());
+    await screen.findByText("The bridge plugin was not updated");
+    expect(h.install).not.toHaveBeenCalled();
+    expect(h.openstudio).not.toHaveBeenCalled();
+  });
+
+  it("takes a Studio project's update to its Studio while Unreal has it open, even with no daemon", async () => {
+    const h = fakeHost({ reports: [[{ ...withStudio, editor: { running: true, pids: [42] } }]] });
+    render(<App />);
+    const rows = await projectRows();
+    await waitFor(() => expect(within(rows[0]).getByRole("button", { name: "View Updates" })).toBeTruthy());
+    fireEvent.click(within(rows[0]).getByRole("button", { name: "View Updates" }));
+    await waitFor(() => expect(h.openstudio).toHaveBeenCalled());
+    expect(h.install).not.toHaveBeenCalled();
   });
 
   it("starts a stopped daemon, and asks again before stopping one in use", async () => {
@@ -491,7 +535,7 @@ describe("the UE-MCP app's Projects", () => {
     WATCH_UPDATE.everyMs = 20;
     try {
       const updated = { ...withStudio, extensions: { studio: "0.1.35" } };
-      fakeHost({ reports: [[withStudio, bare], [withStudio, bare], [withStudio, bare], [updated, bare]] });
+      fakeHost({ live: STUDIO_LIVE, reports: [[withStudio, bare], [withStudio, bare], [withStudio, bare], [updated, bare]] });
       render(<App />);
       const rows = await projectRows();
       await waitFor(() => expect(within(rows[0]).getByRole("button", { name: "View Updates" })).toBeTruthy());
@@ -564,7 +608,7 @@ describe("the UE-MCP app's Projects", () => {
     const every = WATCH_UPDATE.everyMs;
     WATCH_UPDATE.everyMs = 20;
     try {
-      const h = fakeHost();
+      const h = fakeHost({ live: STUDIO_LIVE });
       let studioDone = false;
       let bridgeDone = false;
       const now = () => [studioDone ? { ...withStudio, extensions: { studio: "0.1.35" }, ueMcp: { ...withStudio.ueMcp, bridge: { version: "1.4.14", kind: "binary" as const } }, plugins: [{ name: "UE_MCP_Studio", version: "0.1.8" }] } : withStudio, bridgeDone ? { ...bare, ueMcp: { ...bare.ueMcp, bridge: { version: "1.4.14", kind: "binary" as const } } } : bare];
@@ -586,6 +630,28 @@ describe("the UE-MCP app's Projects", () => {
     } finally {
       WATCH_UPDATE.everyMs = every;
     }
+  });
+
+  it("Update all updates a Studio project whose daemon is not running without opening Studio (#363)", async () => {
+    const h = fakeHost();
+    let bridgeDone = false;
+    let studioDone = false;
+    const now = () => ({
+      ...withStudio,
+      ...(bridgeDone ? { ueMcp: { ...withStudio.ueMcp, bridge: { version: "1.4.14", kind: "binary" as const } } } : {}),
+      ...(studioDone ? { extensions: { studio: "0.1.35" } } : {}),
+    });
+    h.report.mockImplementation(async () => ({ ok: true, report: JSON.stringify({ version: 1, ueMcp: "1.4.13", daemonDir: "D", projects: [now()], daemons: [] }) }));
+    h.updatebridge.mockImplementation(async () => ((bridgeDone = true), { ok: true, job: 7 }));
+    h.install.mockImplementation(async () => ((studioDone = true), { ok: true, job: 11 }));
+    render(<App />);
+    await projectRows();
+    const card = (await waitFor(() => document.querySelector<HTMLElement>(".app-update-all")!)) as HTMLElement;
+    fireEvent.click(within(card).getByRole("button", { name: "Update" }));
+    await within(card).findByText("Updated.");
+    expect(h.updatebridge).toHaveBeenCalledWith({ uproject: withStudio.uproject, version: "1.4.14" });
+    expect(h.install).toHaveBeenCalledWith({ uproject: withStudio.uproject });
+    expect(h.openstudio).not.toHaveBeenCalled();
   });
 
   it("Update all skips a project without Studio while Unreal has it open, and says why", async () => {
