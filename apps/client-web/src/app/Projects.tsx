@@ -29,9 +29,32 @@ export function ProjectsView({ m, onOpen }: { m: Machine; onOpen: (key: string) 
       if (r && !r.ok && !r.cancelled) setAdding(r.error ?? "That project could not be added.");
       if (r?.ok) void m.refresh();
     });
+  /** A .uproject dragged over the list: the drop target shows while it is held there. */
+  const [dragging, setDragging] = useState(false);
+  const canDrop = !!host()?.dropproject;
+  const onDragOver = (e: React.DragEvent) => {
+    if (!canDrop || ![...e.dataTransfer.types].includes("Files")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    setDragging(true);
+  };
+  const onDrop = (e: React.DragEvent) => {
+    if (!canDrop) return;
+    e.preventDefault();
+    setDragging(false);
+    const file = [...e.dataTransfer.files].find((f) => f.name.toLowerCase().endsWith(".uproject"));
+    if (!file) return setAdding("Drop a .uproject file to add its project.");
+    void run(async () => {
+      setAdding(null);
+      const r = await host()!.dropproject!(file);
+      if (!r.ok) setAdding(r.error ?? "That project could not be added.");
+      else void m.refresh();
+    });
+  };
 
   return (
-    <section className="app-screen" aria-labelledby="projects-head">
+    <section className={`app-screen${dragging ? " app-dropping" : ""}`} aria-labelledby="projects-head" onDragOver={onDragOver} onDragLeave={(e) => e.currentTarget === e.target && setDragging(false)} onDrop={onDrop}>
+      {dragging && <div className="app-drop-hint" aria-hidden="true">Drop the .uproject to add its project</div>}
       <header className="app-head">
         <div>
           <h1 id="projects-head">Projects</h1>
@@ -55,7 +78,7 @@ export function ProjectsView({ m, onOpen }: { m: Machine; onOpen: (key: string) 
       {m.report && projects.length === 0 && (
         <div className="app-empty">
           <h2>No projects yet</h2>
-          <p className="muted">UE-MCP lists the projects Unreal Editor has opened on this computer. Open one in Unreal, or add its .uproject file here.</p>
+          <p className="muted">UE-MCP lists the projects Unreal Editor has opened on this computer. Open one in Unreal, or add its .uproject file here{canDrop ? ": press Add project, or drop the file on this window" : ""}.</p>
           <button className="primary" disabled={addBusy} onClick={() => void add()}>{addBusy ? <Busy>Adding</Busy> : "Add project"}</button>
         </div>
       )}

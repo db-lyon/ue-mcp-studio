@@ -173,6 +173,8 @@ export interface AppHost {
   denyconsent?(arg: { key: string; id: string }): Promise<Done>;
   /** Without a uproject, opens a file picker; with one, adds (shows again) that project. */
   addproject(arg?: { uproject: string }): Promise<Done>;
+  /** A .uproject dropped on the page (#364); absent from an older host. */
+  dropproject?(file: File): Promise<Done>;
   removeproject(arg: { uproject: string }): Promise<Done>;
   readlog(arg: { key: string }): Promise<string>;
   openlog(arg: { key: string }): Promise<boolean>;
