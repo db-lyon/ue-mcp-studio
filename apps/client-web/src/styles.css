@@ -754,6 +754,14 @@ button.small-button { padding: 0 4px; height: auto; font-size: inherit; }
 .md-pre:hover > .code-copy, .md-pre > .code-copy:focus-visible { opacity: 1; }
 @media (hover: none) { .msg.assistant > .msg-copy, .md-pre > .code-copy { opacity: 1; } }
 .msg.user .msg-delivery { margin-top: 4px; }
+/* Ask mode (#20): the badge on a message sent in it, the composer's switch, the line under a refused call. */
+.msg.user .msg-mode { float: right; margin: 0 0 4px 8px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: 11px; line-height: 18px; color: var(--muted); }
+.mode-toggle { display: inline-flex; flex: none; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; }
+.mode-option { background: transparent; border: 0; border-radius: 0; padding: 0 10px; min-height: 30px; font-size: 12px; color: var(--muted); }
+.mode-option.on { background: var(--accent-wash); color: var(--text); font-weight: 600; }
+.mode-option.pending { opacity: 0.6; }
+.mode-toggle.mode-option { align-items: center; justify-content: center; align-self: stretch; padding: 0 12px; }
+.ask-refused { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0 4px 18px; }
 .msg.user .msg-delivery.undelivered { color: var(--warn-text); font-weight: 600; }
 .msg.user .msg-edit { position: absolute; top: 2px; left: -44px; padding: 1px 6px; opacity: 0; }
 .msg.user:hover .msg-edit, .msg.user .msg-edit:focus-visible { opacity: 1; }

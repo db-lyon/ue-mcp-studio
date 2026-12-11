@@ -15,6 +15,7 @@ import type {
   MentionSearchRequest,
   MentionSearchResponse,
   PendingForm,
+  SessionMode,
   SessionModel,
   SessionUpdate,
   ApprovalDecision,
@@ -139,6 +140,7 @@ export function studioApi(t: Transport) {
     models: () => get<ModelCatalog>(`${S}/models`),
     /** The session's own model (#553); null goes back to the Settings default. */
     setSessionModel: (id: string, choice: SessionModel | null) => send<{ choice: SessionModel | null }>("PUT", `${session(id)}/model`, choice),
+    setSessionMode: (id: string, mode: SessionMode) => send<{ mode: SessionMode }>("PUT", `${session(id)}/mode`, { mode }),
     reviewStatus: () => get<ReviewStatus>(`${S}/review/status`),
     setSessionReview: (id: string, on: boolean | null) => send<{ review: boolean | null }>("PUT", `${session(id)}/review`, { on }),
     reviewDiff: (id: string, reviewId: string, path: string) => get<ReviewDiff>(`${review(id, reviewId)}/diff?path=${enc(path)}`),

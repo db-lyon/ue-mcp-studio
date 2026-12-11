@@ -10,6 +10,7 @@ function setup(connected = true) {
   const projectDir = fs.mkdtempSync(path.join(os.tmpdir(), "studio-quick-"));
   const table = new Map<string, ExtensionHandler>();
   const created: string[] = [];
+  const modes: string[] = [];
   const sent: Array<{ id: string; text: string }> = [];
   const events: Array<{ type: string; data: unknown }> = [];
   const listeners: Array<(e: { type: string; data: unknown }) => void> = [];
@@ -26,7 +27,7 @@ function setup(connected = true) {
     },
     {
       connected: () => connected,
-      create: (title) => (created.push(title), { id: `s${created.length}` }),
+      create: (title, mode) => (created.push(title), modes.push(mode), { id: `s${created.length}` }),
       send: async (id, text) => void sent.push({ id, text }),
       detail: (id) => sessions.get(id),
     },
@@ -37,7 +38,7 @@ function setup(connected = true) {
   };
   const post = (body: unknown) => call("POST", "/quick", {}, body);
   const emit = (type: string, data: unknown) => listeners.forEach((l) => l({ type, data }));
-  return { projectDir, created, sent, events, post, call, emit, sessions };
+  return { projectDir, created, modes, sent, events, post, call, emit, sessions };
 }
 
 function session(over: Partial<SessionDetail> = {}): SessionDetail {
@@ -186,6 +187,14 @@ describe("POST /quick", () => {
     expect(sent).toEqual([{ id: "s1", text: "Context: asset: Rock at /Game/Rock.Rock\n\nwhat is this?" }]);
     expect(events).toEqual([{ type: "session.focus", data: { sessionId: "s1" } }]);
     expect(fs.readFileSync(windowLocationFile(projectDir), "utf-8")).toBe("#/chat/s1\n");
+  });
+
+  it("opens the session in Ask mode unless the request names Agent (#20)", async () => {
+    const { modes, post } = setup();
+    await post({ text: "what is this?" });
+    await post({ text: "add a light here", mode: "agent" });
+    expect(modes).toEqual(["ask", "agent"]);
+    expect((await post({ text: "x", mode: "write" })).status).toBe(400);
   });
 
   it("answers 409 and creates nothing when no model is connected, and points Studio at the model picker", async () => {

@@ -19,6 +19,7 @@ import { useSharedFiles } from "../native/share";
 import { publishRecentSessions } from "../native/shortcuts";
 import { Banner, Button, font, labelFont, NavBarBacking, T, useAvoidedInsets, useSheetInsets, useTheme, type Theme } from "../ui";
 import { ConnectModel, ModelAndEffort, ModelPicker, useCatalog } from "./ModelPicker";
+import { ModeToggle } from "../screens/chat/composer/ModeToggle";
 import { useDaemonState, useDismissed, useSeen } from "../chat/hooks";
 import { EditMessageContext, EntryBoundary, MainTranscript, TranscriptFromContext, SubagentThread, type EditMode } from "../chat/Transcript";
 import { QueuedMessages } from "../chat/Queue";
@@ -763,7 +764,10 @@ export function Chat({ nav, initialSession = null, onSettings, active = true, on
                           space={columnH > 0 ? columnH - cardsH : null}
                           height={settings?.composerHeight ?? null}
                           onHeight={(composerHeight) => void api.saveSettings({ composerHeight }).then(setSettings, fail)}
-                          picker={settings ? <ModelAndEffort pill settings={settings} onSettings={setSettings} session={{ id: detail.id, choice: detail.choice }} /> : null}
+                          picker={<>
+                            <ModeToggle sessionId={detail.id} mode={detail.mode ?? "agent"} />
+                            {settings ? <ModelAndEffort pill settings={settings} onSettings={setSettings} session={{ id: detail.id, choice: detail.choice }} /> : null}
+                          </>}
                           utilities={utilities}
                         />
                         </View>

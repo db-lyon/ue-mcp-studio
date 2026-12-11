@@ -4,6 +4,7 @@
  */
 import qrcode from "qrcode-generator";
 import {
+  askRefusal,
   mentionToken,
   rankMentions,
   type CustomEndpoint,
@@ -509,6 +510,21 @@ function withGuard(): SessionDetail {
   };
 }
 
+/** A session in Ask mode: the badge on what was asked in it, a change it refused, and the answer (#20). */
+function inAskMode(): SessionDetail {
+  const d = detail("What drives the door hinge", []);
+  return {
+    ...d,
+    mode: "ask",
+    transcript: [
+      { kind: "user", text: "Why does the door snap shut instead of easing? Fix it if it is simple.", at: ago(3), mode: "ask" },
+      { kind: "tool", call: { id: "k-1", name: "read_file", input: { path: "Source/StudioE2E/Door/DoorComponent.cpp" }, outcome: "done", startedAt: ago(3), endedAt: ago(3), result: "float Alpha = 1.f; // TODO ease" } },
+      { kind: "tool", call: { id: "k-2", name: "edit_file", input: { path: "Source/StudioE2E/Door/DoorComponent.cpp", old_string: "float Alpha = 1.f;", new_string: "float Alpha = FMath::InterpEaseInOut(0.f, 1.f, T, 2.f);" }, outcome: "declined", startedAt: ago(2), endedAt: ago(2), result: askRefusal("changes a file") } },
+      { kind: "assistant", text: "UDoorComponent::TickComponent sets the hinge alpha straight to 1, so the door jumps to its end angle. Easing it is a one-line change: replace that line with FMath::InterpEaseInOut over the open time. Switch to Agent and I will make it.", at: ago(2) },
+    ],
+  };
+}
+
 const GUARD_FORM = {
   id: "form-guard", sessionId: SESSION_ID, call: "asset(delete)", at: new Date().toISOString(),
   message: "Guard review-deletes blocked asset(delete): deleting assets needs a review in this project. Allow this call?",
@@ -806,6 +822,11 @@ export const SCENARIOS: Record<string, Scenario> = {
   "reply-image-loading": { title: "A reply's capture loading: the poster frame in its tile, with how far the 11.8 MB file has come", hash: `#/chat/${SESSION_ID}`, session: withReplyImage("Loading_Sequence"), waitFor: { selector: ".md-image-bar > span", timeout: 5000 } },
   "reply-image-failed": { title: "A reply's capture that did not load: the tile kept, with the caption and Retry", hash: `#/chat/${SESSION_ID}`, session: withReplyImage("Failed_Sequence"), waitFor: { selector: ".md-image-tile.is-failed", timeout: 3000 } },
   "reply-image-legacy": { title: "A reply from an older Studio, without the capture's size: a 16:9 tile the GIF is fitted into", hash: `#/chat/${SESSION_ID}`, session: withReplyImage("Legacy_Sequence", true), waitFor: { selector: ".md-image-tile.is-loaded", timeout: 5000 } },
+  "ask-mode": {
+    title: "A session in Ask mode: Ask chosen in the composer, the Ask badge on the message, an edit Ask mode refused with Switch to Agent under it, and the answer from what the agent read.",
+    hash: `#/chat/${SESSION_ID}`,
+    session: inAskMode(),
+  },
   "guard-cards": {
     title: "A ue-mcp guard in the chat: the block card under a delete the no-deletes guard refused, and review-deletes asking whether to allow the next one, with Allow once, Allow for this session and Deny.",
     hash: `#/chat/${SESSION_ID}`,
