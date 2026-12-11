@@ -1790,6 +1790,15 @@ const wchar_t* kShim = LR"JS((function () {
       });
     };
   });
+  // A dropped .uproject (#364): the File goes with the message, since the page cannot read its path.
+  app.dropproject = function (file) {
+    return new Promise(function (resolve) {
+      var id = next++;
+      waiting[id] = resolve;
+      if (!wv.postMessageWithAdditionalObjects) return resolve({ ok: false, error: "This WebView2 cannot take dropped files. Use Add project." });
+      wv.postMessageWithAdditionalObjects(id + "\u001f" + "dropproject" + "\u001f", [file]);
+    });
+  };
   window.ue = window.ue || {};
   window.ue.app = app;
 })();)JS";
@@ -1797,6 +1806,8 @@ const wchar_t* kShim = LR"JS((function () {
 // ---------------------------------------------------------------- the window
 
 bool fromApp(const std::wstring& url) { return url.rfind(std::wstring(kOrigin) + L"/", 0) == 0; }
+
+std::wstring droppedPath(ICoreWebView2WebMessageReceivedEventArgs* args);
 
 void openExternal(const std::wstring& url) {
   if (url.rfind(L"https://", 0) == 0) ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -1936,7 +1947,18 @@ void createWebView() {
               std::string idText = message.substr(0, a);
               if (idText.empty() || idText.find_first_not_of("0123456789") != std::string::npos) return S_OK;
               int id = atoi(idText.c_str());
-              std::string result = dispatch(id, message.substr(a + 1, b - a - 1), message.substr(b + 1));
+              std::string method = message.substr(a + 1, b - a - 1), arg = message.substr(b + 1);
+              // A .uproject dropped on the page (#364): the page hands the File over with the message, and only the host can read its path.
+              if (method == "dropproject") {
+                std::wstring path = droppedPath(args);
+                if (path.empty()) {
+                  web->PostWebMessageAsJson(widen("{\"appReply\":" + idText + ",\"result\":{\"ok\":false,\"error\":\"Drop a .uproject file.\"}}").c_str());
+                  return S_OK;
+                }
+                method = "addproject";
+                arg = "{\"uproject\":" + json::quote(narrow(path.c_str())) + "}";
+              }
+              std::string result = dispatch(id, method, arg);
               if (!result.empty()) web->PostWebMessageAsJson(widen("{\"appReply\":" + idText + ",\"result\":" + result + "}").c_str());
               return S_OK;
             }).Get(), nullptr);
@@ -1947,6 +1969,27 @@ void createWebView() {
         }).Get());
     }).Get());
   if (FAILED(hr)) noWebView();
+}
+
+/** The path of the first file the page sent with a message (postMessageWithAdditionalObjects), or "" when there is none. */
+std::wstring droppedPath(ICoreWebView2WebMessageReceivedEventArgs* args) {
+  ComPtr<ICoreWebView2WebMessageReceivedEventArgs2> args2;
+  if (FAILED(args->QueryInterface(IID_PPV_ARGS(&args2)))) return L"";
+  ComPtr<ICoreWebView2ObjectCollectionView> objects;
+  if (FAILED(args2->get_AdditionalObjects(&objects)) || !objects) return L"";
+  UINT32 count = 0;
+  objects->get_Count(&count);
+  for (UINT32 i = 0; i < count; ++i) {
+    ComPtr<IUnknown> item;
+    ComPtr<ICoreWebView2File> file;
+    if (FAILED(objects->GetValueAtIndex(i, &item)) || !item || FAILED(item.As(&file))) continue;
+    LPWSTR path = nullptr;
+    if (FAILED(file->get_Path(&path)) || !path) continue;
+    std::wstring out = path;
+    CoTaskMemFree(path);
+    return out;
+  }
+  return L"";
 }
 
 void bringToFront() {

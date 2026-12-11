@@ -539,6 +539,27 @@ describe("the UE-MCP app's Projects", () => {
     await waitFor(() => expect(h.openide).toHaveBeenLastCalledWith({ key: withStudio.key, uproject: withStudio.uproject, ide: "vs:afb8a0c3" }));
   });
 
+  it("adds a project from a .uproject dropped on the list, and says so for another file (#364)", async () => {
+    const h = fakeHost();
+    const dropproject = vi.fn(async () => ({ ok: true }));
+    Object.assign(h, { dropproject });
+    render(<App />);
+    await projectRows();
+    const screenEl = document.querySelector<HTMLElement>(".app-screen")!;
+    const uproject = new File(["{}"], "Vale.uproject");
+    const transfer = (files: File[]) => ({ types: ["Files"], files, dropEffect: "none" });
+    fireEvent.dragOver(screenEl, { dataTransfer: transfer([uproject]) });
+    expect(screen.getByText("Drop the .uproject to add its project")).toBeTruthy();
+    const reads = h.report.mock.calls.length;
+    fireEvent.drop(screenEl, { dataTransfer: transfer([new File(["x"], "notes.txt"), uproject]) });
+    await waitFor(() => expect(dropproject).toHaveBeenCalledWith(uproject));
+    await waitFor(() => expect(h.report.mock.calls.length).toBeGreaterThan(reads));
+    expect(screen.queryByText("Drop the .uproject to add its project")).toBeNull();
+    fireEvent.drop(screenEl, { dataTransfer: transfer([new File(["x"], "notes.txt")]) });
+    expect(screen.getByText("Drop a .uproject file to add its project.")).toBeTruthy();
+    expect(dropproject).toHaveBeenCalledTimes(1);
+  });
+
   it("Update all lists who is behind on what, then updates each project in turn and reports each (#363)", async () => {
     const every = WATCH_UPDATE.everyMs;
     WATCH_UPDATE.everyMs = 20;
