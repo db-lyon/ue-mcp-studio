@@ -223,6 +223,12 @@ export function withProviderSearch(api: string, payload: unknown): unknown {
       return { ...p, tools: add(p.tools, { type: "web_search" }, (t) => t.type === "web_search") };
     case "google-generative-ai": {
       const config = (p.config && typeof p.config === "object" ? p.config : {}) as Record<string, unknown>;
+      // Never beside function declarations (#673). Gemini combines a built-in tool with functions only with
+      // toolConfig.includeServerSideToolInvocations, and then needs the toolCall and toolResponse parts it returns
+      // sent back in the history, which pi-ai's Google adapter drops. Without the flag Gemini 3 ends the reply with
+      // no text and no call on any turn that would have called a tool.
+      const tools = Array.isArray(config.tools) ? (config.tools as Array<Record<string, unknown>>) : [];
+      if (tools.some((t) => Array.isArray(t.functionDeclarations) && t.functionDeclarations.length > 0)) return undefined;
       return { ...p, config: { ...config, tools: add(config.tools, { googleSearch: {} }, (t) => "googleSearch" in t) } };
     }
     default:
