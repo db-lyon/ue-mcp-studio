@@ -52,11 +52,25 @@ export interface SettingsItem {
 
 export const REMOTE_ITEM: SettingsItem = { id: "remote", name: "Remote control", sub: "Use this project from a phone or browser" };
 
-/** The section list, in its groups. */
-export const SETTINGS_GROUPS: ReadonlyArray<{ label: string; items: SettingsItem[] }> = [
+/** An entry in the section list that does something instead of opening a section: the feedback form, or the docs in the browser. */
+export type SettingsLinkId = "feedback" | "docs";
+export interface SettingsLink {
+  id: SettingsLinkId;
+  name: string;
+  sub: string;
+}
+
+export const DOCS_URL = "https://ue-mcp.com/docs/";
+
+/** The section list, in its groups, with a group's links after its sections. */
+export const SETTINGS_GROUPS: ReadonlyArray<{ label: string; items: SettingsItem[]; links?: SettingsLink[] }> = [
   {
     label: "Studio",
     items: [{ id: "general", name: "General", sub: "Account, appearance and updates" }, { id: "notifications", name: "Notifications", sub: "Events, mutes and quiet hours" }, REMOTE_ITEM, { id: "experiments", name: "Experiments", sub: "Features you switch on before they are finished" }],
+    links: [
+      { id: "feedback", name: "Feedback", sub: "Report a problem or suggest an idea" },
+      { id: "docs", name: "Docs", sub: "The ue-mcp documentation, in your browser" },
+    ],
   },
   {
     label: "Work",

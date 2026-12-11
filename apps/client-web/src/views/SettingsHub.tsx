@@ -16,8 +16,10 @@ import { LogsView } from "./Logs";
 import { PluginsView } from "./Plugins";
 
 import { extensionSection, isExtensionSection, sectionOf, type BuiltinSection, type SettingsSection } from "./settings/sections";
-import { SECTION_NAMES, SETTINGS_GROUPS, sectionStatus, strategyLine } from "@ue-mcp-studio/client-core";
+import { SECTION_NAMES, SETTINGS_GROUPS, sectionStatus, strategyLine, type SettingsLinkId } from "@ue-mcp-studio/client-core";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { FeedbackDialog } from "./Feedback";
+import { openDocs } from "../native";
 import { useSlot } from "../extensions/registry";
 import { Contribution } from "../extensions/Slot";
 export type { SettingsSection } from "./settings/sections";
@@ -34,7 +36,11 @@ const ICONS: Record<BuiltinSection, string> = {
   experiments: "M6 1.5h4M6.5 1.5v4.5L2.6 12.8a1.2 1.2 0 0 0 1 1.7h8.8a1.2 1.2 0 0 0 1-1.7L9.5 6V1.5M4.3 10h7.4",
   diagnostics: "M1.5 8.5h3l2-5 3 9 2-4h3",
 };
-const EXTENSION_ICON = "M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z";
+const LINK_ICONS: Record<SettingsLinkId, string> = {
+  feedback: "M2 3h12v8H6.5L3.5 13.5V11H2zM5 6h6M5 8.5h4",
+  docs: "M3 2h7l3 3v9H3zM10 2v3h3M5.5 8h5M5.5 10.5h5",
+};
+const EXTENSION_ICON ="M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z";
 const NO_CTX = {};
 
 const GROUPS = SETTINGS_GROUPS;
@@ -89,6 +95,9 @@ export function SettingsHub({ daemon, section, onSection, onTheme, updates = 0, 
   narrow?: boolean;
 }) {
   const { dots, lines } = useSectionStatus(updates, daemon);
+  const [feedback, setFeedback] = useState(false);
+  // A link does something in place: the feedback form over Settings, or the docs in the browser.
+  const follow = (id: SettingsLinkId) => (id === "feedback" ? setFeedback(true) : void openDocs());
   // Extension sections; one not registered (yet) shows the fallback, and the hash keeps it.
   const extensions = useSlot("settings.section");
   // Remote control: working on a paid plan; while the plan is offered, a sign-in when signed out and a plan note for a free account; else not there and its name opens General.
@@ -147,6 +156,15 @@ export function SettingsHub({ daemon, section, onSection, onTheme, updates = 0, 
                 {dots[s.id] && <span className="cfg-rdot" title={dots[s.id]} aria-label={dots[s.id]} />}
               </button>
             ))}
+            {g.links?.map((l) => (
+              <button key={l.id} className="cfg-rail-item" data-link={l.id} onClick={() => follow(l.id)}>
+                <Icon d={LINK_ICONS[l.id]} />
+                <span className="cfg-rail-text">
+                  <span>{l.name}</span>
+                  <span className="cfg-rsub">{l.sub}</span>
+                </span>
+              </button>
+            ))}
           </div>
         ))}
         {extensions.length > 0 && (
@@ -176,6 +194,7 @@ export function SettingsHub({ daemon, section, onSection, onTheme, updates = 0, 
           </ErrorBoundary>
         </div>
       )}
+      {feedback && <FeedbackDialog onClose={() => setFeedback(false)} />}
     </div>
   );
 }

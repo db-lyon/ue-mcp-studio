@@ -862,7 +862,7 @@ export const SCENARIOS: Record<string, Scenario> = {
     waitFor: { selector: ".viewport-dialog .viewport-notice", timeout: 5000 },
   },
   "bar-live": {
-    title: "A paired browser while Play In Editor runs: Live in the top bar, left of Feedback (in the bar itself when narrow)",
+    title: "A paired browser while Play In Editor runs: Live in the top bar, left of Shortcuts (in the bar itself when narrow)",
     hash: `#/chat/${SESSION_ID}`,
     session: withAgents(),    get: (p) => (p === "/v1/ext/studio/viewport" ? pieStatus({}) : undefined),
     remotePage: true,

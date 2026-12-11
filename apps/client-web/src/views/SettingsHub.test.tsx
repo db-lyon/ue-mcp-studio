@@ -22,6 +22,9 @@ vi.mock("./settings/GeneralSection", () => ({ GeneralSection: () => <div>General
 vi.mock("./settings/RemoteSection", () => ({ RemoteSection: ({ onUnavailable }: { onUnavailable?: () => void }) => <button onClick={onUnavailable}>RemoteSection body</button> }));
 vi.mock("./Status", () => ({ StatusView: () => <div>Status</div> }));
 vi.mock("./Logs", () => ({ LogsView: () => <div>Logs</div> }));
+vi.mock("./Feedback", () => ({ FeedbackDialog: ({ onClose }: { onClose: () => void }) => <div role="dialog" aria-label="Send feedback"><button onClick={onClose}>Cancel</button></div> }));
+const docs = vi.hoisted(() => ({ openDocs: vi.fn(async () => undefined) }));
+vi.mock("../native", async (original) => ({ ...(await original<typeof import("../native")>()), openDocs: docs.openDocs }));
 import { SettingsHub } from "./SettingsHub";
 import { sectionOf } from "./settings/sections";
 
@@ -39,8 +42,21 @@ describe("Settings sections", () => {
     const nav = screen.getByRole("navigation", { name: "Settings sections" });
     expect([...nav.querySelectorAll(".cfg-rail-label")].map((e) => e.textContent)).toEqual(["Studio", "Work", "Project"]);
     expect([...nav.querySelectorAll(".cfg-rail-text > span:first-child")].map((e) => e.textContent)).toEqual([
-      "General", "Notifications", "Remote control", "Experiments", "Agents", "Models & accounts", "Approvals & review", "Project", "Plugins", "Diagnostics",
+      "General", "Notifications", "Remote control", "Experiments", "Feedback", "Docs", "Agents", "Models & accounts", "Approvals & review", "Project", "Plugins", "Diagnostics",
     ]);
+    expect(screen.getByText("ProjectSection body")).toBeTruthy();
+  });
+
+  it("opens the feedback form over Settings and the docs in the browser from the Studio group, leaving the open section", async () => {
+    const onSection = vi.fn();
+    await act(async () => void render(<SettingsHub daemon={daemon} section="project" onSection={onSection} onTheme={vi.fn()} />));
+    fireEvent.click(screen.getByRole("button", { name: /^Feedback/ }));
+    expect(screen.getByRole("dialog", { name: "Send feedback" })).toBeTruthy();
+    fireEvent.click(screen.getByText("Cancel"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Docs/ }));
+    expect(docs.openDocs).toHaveBeenCalledTimes(1);
+    expect(onSection).not.toHaveBeenCalled();
     expect(screen.getByText("ProjectSection body")).toBeTruthy();
   });
 
