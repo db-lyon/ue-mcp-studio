@@ -104,6 +104,15 @@ describe("remarkReplyLinks", () => {
     ]);
   });
 
+  it("marks a ue-node: link as a Blueprint node, and a malformed one as text (#24)", () => {
+    expect(classifyLink("ue-node:/Game/BP/BP_Door.BP_Door#8F2C")).toEqual({ kind: "node", path: "/Game/BP/BP_Door.BP_Door", node: "8F2C" });
+    expect(marks("[Branch](ue-node:/Game/BP/BP_Door.BP_Door#8F2C) [bad](ue-node:nope)")).toEqual([
+      ["nodeLink", "Branch", { "data-node-path": "/Game/BP/BP_Door.BP_Door", "data-node-id": "8F2C" }],
+      ["text", " "],
+      ["text", "bad"],
+    ]);
+  });
+
   it("carries a file link's line, and keeps the link's own formatting", () => {
     expect(marks("[`Door.cpp`](Source/Door.cpp#L40)")).toEqual([["fileLink", "Door.cpp", { "data-file-path": "Source/Door.cpp", "data-file-line": "40" }]]);
   });

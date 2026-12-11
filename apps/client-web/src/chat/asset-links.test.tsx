@@ -11,7 +11,7 @@ vi.mock("../api", () => {
   }
   return {
     ApiError,
-    api: { openAsset: vi.fn(async (path: string) => ({ path, alreadyOpen: false })), resolveAssets: vi.fn(), reportAssetMiss: vi.fn(async () => undefined) },
+    api: { openAsset: vi.fn(async (path: string) => ({ path, alreadyOpen: false })), focusNode: vi.fn(async () => ({ focused: true })), resolveAssets: vi.fn(), reportAssetMiss: vi.fn(async () => undefined) },
   };
 });
 import { ApiError, api } from "../api";
@@ -208,6 +208,16 @@ describe("asset links in the transcript", () => {
     await act(async () => fireEvent.click(items[1]));
     expect(api.openAsset).toHaveBeenCalledWith(paths[1]);
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("focuses a review finding's node in the editor, and says why when it cannot (#24)", async () => {
+    const { wrap } = withStore({});
+    render(wrap(<Reply text="Logic errors: [Branch on IsOpen](ue-node:/Game/BP_Door.BP_Door#8F2C) never runs." />));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Branch on IsOpen" })));
+    expect(api.focusNode).toHaveBeenCalledWith("/Game/BP_Door.BP_Door", "8F2C");
+    vi.mocked(api.focusNode).mockRejectedValueOnce(new ApiError(409, "Node '8F2C' not found"));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Branch on IsOpen" })));
+    expect(screen.getByRole("status").textContent).toBe("Node '8F2C' not found");
   });
 
   it("shows why an open failed in a small toast that goes away", async () => {

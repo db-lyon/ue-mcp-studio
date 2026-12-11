@@ -5,13 +5,13 @@ import { COPY_REPLY, classifyLink, codeBlockText, remarkReplyLinks, type TextNod
 import { CopyButton } from "./CopyButton";
 import { localImagePath } from "@ue-mcp-studio/shared";
 import { ReplyImage } from "./ReplyImage";
-import { AssetToken, ExactAssetLink } from "./AssetLink";
+import { AssetToken, ExactAssetLink, NodeLink } from "./AssetLink";
 import { FileLink } from "./FileLink";
 import { HubAnchor, HubRecordLink, useHubRecord } from "./HubRecordLink";
 import type { ReactNode } from "react";
 import { breakable } from "./breakable";
 
-type Marks = { "data-asset"?: string; "data-asset-path"?: string; "data-asset-label"?: string; "data-file-path"?: string; "data-file-line"?: string; "data-hub-address"?: string };
+type Marks = { "data-asset"?: string; "data-asset-path"?: string; "data-asset-label"?: string; "data-file-path"?: string; "data-file-line"?: string; "data-hub-address"?: string; "data-node-path"?: string; "data-node-id"?: string };
 
 /** A link to a bare name: a goal, run or playtest id the hub knows opens there; anything else is a project file. */
 function FileOrRecordLink({ path, line, children }: { path: string; line?: number; children: ReactNode }) {
@@ -42,6 +42,7 @@ const REPLY_COMPONENTS: Components = {
   span: ({ node: _node, children, ...props }) => {
     const m = props as Marks;
     if (m["data-asset-path"]) return <ExactAssetLink path={m["data-asset-path"]} label={m["data-asset-label"] ?? ""} />;
+    if (m["data-node-path"] && m["data-node-id"]) return <NodeLink path={m["data-node-path"]} node={m["data-node-id"]}>{children}</NodeLink>;
     if (m["data-hub-address"]) return <HubRecordLink address={m["data-hub-address"]}>{children}</HubRecordLink>;
     if (m["data-file-path"]) return <FileOrRecordLink path={m["data-file-path"]} line={m["data-file-line"] ? Number(m["data-file-line"]) : undefined}>{children}</FileOrRecordLink>;
     return m["data-asset"] ? <AssetToken token={m["data-asset"]} code={false} /> : <span {...props}>{children}</span>;

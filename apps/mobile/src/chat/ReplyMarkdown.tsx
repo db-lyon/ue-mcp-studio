@@ -26,7 +26,7 @@ import { Button, Markdown, Spinner, font, useTheme, type LinkMark } from "../ui"
 import { useProjectNav } from "../nav";
 import { readDaemonPicture } from "./daemon-picture";
 import { Picture } from "./Picture";
-import { AssetToken, ExactAssetLink } from "./AssetLink";
+import { AssetToken, ExactAssetLink, NodeLink } from "./AssetLink";
 import { FileLink } from "./FileLink";
 import { HubAnchor, HubRecordLink, useHubRecord } from "./HubRecordLink";
 import { breakable } from "./breakable";
@@ -35,6 +35,7 @@ export const renderReplyMark = (mark: LinkMark, children: ReactNode, key: number
   mark.kind === "exact" ? <ExactAssetLink key={key} path={mark.path} label={mark.label} />
     : mark.kind === "token" ? <AssetToken key={key} token={mark.token} code={mark.code} />
     : mark.kind === "hub" ? <HubRecordLink key={key} address={mark.address}>{children}</HubRecordLink>
+    : mark.kind === "node" ? <NodeLink key={key} path={mark.path} node={mark.node}>{children}</NodeLink>
     : <FileOrRecordLink key={key} path={mark.path} line={mark.line}>{children}</FileOrRecordLink>;
 
 /** A link to a bare name: a playtest id the hub knows opens its card; anything else is a project file. */

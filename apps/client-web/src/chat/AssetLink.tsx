@@ -104,6 +104,30 @@ function EditorAssetButton({ token, code, paths }: { token: string; code: boolea
   );
 }
 
+/** A link to one Blueprint node (ue-node:): a click opens the Blueprint editor on it (#24). */
+export function NodeLink({ path, node, children }: { path: string; node: string; children: ReactNode }) {
+  const [toast, setToast] = useState<string | null>(null);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), TOAST_MS);
+    return () => clearTimeout(t);
+  }, [toast]);
+  const focus = async () => {
+    try {
+      await api.focusNode(path, node);
+      void native().raiseeditor?.().catch(() => false);
+    } catch (e) {
+      setToast(e instanceof ApiError ? e.message : "Studio not reachable");
+    }
+  };
+  return (
+    <span className="asset-ref">
+      <button type="button" className="asset-link node-link" title={`Focus this node in ${path}`} onClick={() => void focus()}>{children}</button>
+      {toast && <span className="asset-toast" role="status">{toast}</span>}
+    </span>
+  );
+}
+
 /** Plain text (a tool's input or result) with its object paths as asset links. */
 export function LinkedText({ text }: { text: string }) {
   return <>{splitText(text).map((p, i) => (p.asset ? <AssetToken key={i} token={p.text} code={false} /> : p.text))}</>;

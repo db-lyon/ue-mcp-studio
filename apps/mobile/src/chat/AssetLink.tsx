@@ -111,6 +111,37 @@ function EditorAssetButton({ token, code, paths }: { token: string; code: boolea
   );
 }
 
+/** A link to one Blueprint node (ue-node:): a press opens the Blueprint editor on it (#24). */
+export function NodeLink({ path, node, children }: { path: string; node: string; children: ReactNode }) {
+  const t = useTheme();
+  const { api } = useProjectNav();
+  const [toast, setToast] = useState<string | null>(null);
+  useEffect(() => {
+    if (!toast) return;
+    const id = setTimeout(() => setToast(null), TOAST_MS);
+    return () => clearTimeout(id);
+  }, [toast]);
+  const focus = async () => {
+    try {
+      await api.focusNode(path, node);
+    } catch (e) {
+      setToast(e instanceof HttpError ? e.message : "Studio not reachable");
+    }
+  };
+  return (
+    <>
+      <Text accessibilityRole="link" accessibilityLabel={`Focus this node in ${path}`} style={{ color: t.c.accentHi, textDecorationLine: "underline", textDecorationColor: t.c.accentLine }} onPress={() => void focus()}>
+        {children}
+      </Text>
+      {toast ? (
+        <Text accessibilityRole="alert" style={{ fontSize: 11, backgroundColor: t.c.panel2, color: t.c.text }}>
+          {`  ${toast} `}
+        </Text>
+      ) : null}
+    </>
+  );
+}
+
 /** Plain text (a tool's input or result) with its object paths as asset links. */
 export function LinkedText({ text }: { text: string }) {
   return <>{splitText(text).map((p, i) => (p.asset ? <AssetToken key={i} token={p.text} code={false} /> : <Fragment key={i}>{p.text}</Fragment>))}</>;
