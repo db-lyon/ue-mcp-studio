@@ -22,6 +22,7 @@ Every user-facing change to `apps/client-web` ships with its counterpart here in
 UEMCP_PASSWORDS_ENV=/path/to/passwords.env bash apps/mobile/scripts/build-android.sh
 ```
 
+- It needs a JDK 17: `JAVA_HOME_17`, else `JAVA_HOME` when it is a JDK 17, else the usual install folders (Android's own `%LOCALAPPDATA%\Android\jdk17`, and Microsoft, Eclipse Adoptium, Oracle, Azul Zulu, Amazon Corretto and Android Studio's bundled one under Program Files). It lists where it looked when it finds none (`scripts/find-jdk.sh`).
 - It prebuilds only when `app.json` (apart from its version), `package.json` or a config plugin changed, and never cleans, so a JS or UI change rebuilds in a few minutes.
 - It stays within about 6 GB: one Gradle worker, a 2 GB JVM, Kotlin compiled in it, two native compile jobs (`scripts/cmake-jobs.init.gradle`), no daemon left running.
 - arm64 only, minified, native libraries compressed: about 23 MB.

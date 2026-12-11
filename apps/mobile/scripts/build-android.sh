@@ -10,7 +10,10 @@ export UEMCP_KEYSTORE="${UEMCP_KEYSTORE:-$(dirname "$envfile")/ue-mcp-studio-rel
 export UEMCP_KEYSTORE_PASSWORD="$BUBBLEWRAP_KEYSTORE_PASSWORD"
 export UEMCP_KEY_PASSWORD="$BUBBLEWRAP_KEY_PASSWORD"
 export UEMCP_KEY_ALIAS="${KEY_ALIAS:-uemcp-studio}"
-export JAVA_HOME="${JAVA_HOME_17:-$LOCALAPPDATA/Android/jdk17}"
+# JAVA_HOME_17, JAVA_HOME when it is a JDK 17, else the usual install folders (find-jdk.sh).
+. "$here/scripts/find-jdk.sh"
+JAVA_HOME="$(find_jdk17)" || exit 1
+export JAVA_HOME
 export ANDROID_HOME="${ANDROID_HOME:-$LOCALAPPDATA/Android/Sdk}"
 cd "$here"
 # Prebuild only when the native config changed (app.json, the config plugins, the native
