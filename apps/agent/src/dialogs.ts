@@ -134,6 +134,8 @@ interface Live {
   pressedForUser?: string;
   /** Whether it has a line in a session's transcript yet. */
   inTranscript: boolean;
+  /** The user's press on its card is queued for the call waiting on it. */
+  userPressRecorded?: boolean;
 }
 
 interface InflightCall {
@@ -187,6 +189,8 @@ export interface DialogBrokerOptions {
 export class DialogBroker {
   private readonly live = new Map<string, Live>();
   private readonly inflight = new Map<number, InflightCall>();
+  /** Buttons the user pressed on a dialog card, newest last, for the call that was waiting on it. */
+  private readonly answeredByUser: Array<{ id: string; sessionId: string | null; title: string; button: string; at: number }> = [];
   private nextCall = 1;
   private readonly now: () => number;
   private readonly holdMs: number;
@@ -221,12 +225,21 @@ export class DialogBroker {
       try {
         if (category === "editor" && action === "respond_to_dialog") return await this.agentPress(host, sessionId, args);
         const forms = this.o.forms ? { elicit: (p: ElicitParams) => this.o.forms!.ask(sessionId, `${category}(${action})`, p) } : {};
-        return await host.callAction(category, action, args, {
+        const startedAt = this.now();
+        const r = await host.callAction(category, action, args, {
           dialogPrompt: (req) => this.prompt(sessionId, category, action, req),
           dialogWaitMs: this.waitMs(),
           ...forms,
           ...(opts?.signal ? { signal: opts.signal } : {}),
         });
+        // #187: a button the user pressed on the card is their decision; the agent retried the call instead.
+        const answered = this.answeredByUser.filter((p) => p.at >= startedAt && (p.sessionId === null || p.sessionId === sessionId));
+        if (answered.length === 0) return r;
+        // Told once, to the call that was waiting on it.
+        for (const p of answered) this.answeredByUser.splice(this.answeredByUser.indexOf(p), 1);
+        const said = answered.map((p) => `"${p.title}" with ${p.button}`).join(", ");
+        const note = `While this call ran, the user answered the editor's dialog ${said} on its card in Studio. That is their decision: tell them the outcome and do not repeat the call, or wait and try again, unless they ask.`;
+        return { ...r, content: [...r.content, { type: "text", text: note }] };
       } finally {
         this.inflight.delete(id);
       }
@@ -626,6 +639,12 @@ export class DialogBroker {
 
   /** Keep the session's transcript line current and tell the UI. */
   private changed(l: Live): void {
+    const o = l.view.outcome;
+    if (o?.kind === "pressed" && o.by === "you" && !l.userPressRecorded) {
+      l.userPressRecorded = true;
+      this.answeredByUser.push({ id: l.view.id, sessionId: l.view.sessionId ?? null, title: l.view.title, button: o.button ?? "a button", at: o.at });
+      if (this.answeredByUser.length > 50) this.answeredByUser.shift();
+    }
     const sid = l.view.sessionId;
     const s = sid ? this.o.store.get(sid) : undefined;
     if (s) {

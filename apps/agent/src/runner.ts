@@ -136,6 +136,18 @@ export function subagentLine(usage: Pick<UsageSettings, "subagents" | "subagents
     + `Give each one different assets and files, then check what they report. ${most}`;
 }
 
+/** What a delete or overwrite in a reviewed turn is followed by. */
+export const REVIEW_NOTE = "Studio checkpointed the files this turn changes, so this change can be reverted from the review card under your reply or from Checkpoints. Do not tell the user it is permanent.";
+
+/** A delete or destructive ue-mcp call in a turn under review, with REVIEW_NOTE for the model; anything else unchanged. */
+export function withReviewNote(reviewing: boolean, name: string, input: Record<string, unknown>, exec: ToolExecution, effects: ActionEffects): ToolExecution {
+  if (exec.isError || !reviewing || name !== "ue_mcp" || input.action !== "call") return exec;
+  const deletes = typeof input.method === "string" && /delete|remove/i.test(input.method);
+  if (!deletes && approvalKind(name, input, effects) !== "destructive") return exec;
+  // For the model only: the user sees Revert on the card already.
+  return { ...exec, modelText: `${exec.modelText ?? exec.text}\n\n${REVIEW_NOTE}` };
+}
+
 const system = (projectDir: string, usage: UsageSettings = DEFAULT_USAGE, instructions: Composed = NOTHING): string => [
   "You work inside Unreal Editor for the user, through ue-mcp, and on the project's files on their machine.",
   ...WORK,
@@ -882,6 +894,15 @@ export class AgentRunner {
     const extra = conditionalFor(c, pathsOf(this.o.host.projectDir, name, input), sent);
     if (!extra) return exec;
     return { ...exec, text: `${exec.text}\n\n${extra}`, ...(exec.modelText !== undefined ? { modelText: `${exec.modelText}\n\n${extra}` } : {}) };
+  }
+
+  /**
+   * A delete or overwrite in a turn under review, with a line saying it can be
+   * reverted: the agent told the user a delete was permanent while the review
+   * card under its reply offered Revert (#183).
+   */
+  private withReviewNote(s: StoredSession, name: string, input: Record<string, unknown>, exec: ToolExecution): ToolExecution {
+    return withReviewNote(!!s.reviewing, name, input, exec, this.o.effects ?? NO_EFFECTS);
   }
 
   private subagentModel(): string {
@@ -2295,7 +2316,7 @@ ${result}`);
     if (name === "editor_restart" && !exec.isError) exec = await this.editorBack(s, exec, controller.signal);
     if (controller.signal.aborted) return exec;
     this.markSaved(s, exec.saved);
-    if (!exec.isError) exec = this.withInstructions(owner ?? s.id, name, input, exec, true);
+    if (!exec.isError) exec = this.withReviewNote(s, name, input, this.withInstructions(owner ?? s.id, name, input, exec, true));
     const p: PendingTool = { id: toolId, name, input, state: "done", result: exec.text, isError: exec.isError, ...(exec.images ? { images: exec.images } : {}) };
     this.recordOutcome(s, p, exec.outcome);
     // A subagent the user assigned runs beside the session's turns, not as one.
@@ -2335,7 +2356,7 @@ ${result}`);
     this.localLive.delete(toolId);
     let exec: ToolExecution = { text: r.text, isError: r.isError, outcome: r.outcome, touched: [], saved: [], ...(r.changed ? { changed: true } : {}), ...(r.images?.length ? { images: r.images } : {}) };
     this.mergeExec(s, exec, exec.outcome !== "unknown");
-    if (!exec.isError) exec = this.withInstructions(parent ?? s.id, name, input, exec, true);
+    if (!exec.isError) exec = this.withReviewNote(s, name, input, this.withInstructions(parent ?? s.id, name, input, exec, true));
     this.recordOutcome(s, { id: toolId, name, input, state: "done", result: exec.text, isError: exec.isError, ...(exec.images ? { images: exec.images } : {}) }, exec.outcome);
     return exec;
   }
@@ -3842,7 +3863,7 @@ ${result}`);
         return this.pause(s);
       }
       p.state = "done";
-      const shown = exec.isError ? exec : this.withInstructions(s.id, p.name, p.input, exec);
+      const shown = exec.isError ? exec : this.withReviewNote(s, p.name, p.input, this.withInstructions(s.id, p.name, p.input, exec));
       p.result = shown.text;
       if (shown.modelText !== undefined) p.modelResult = shown.modelText;
       p.isError = exec.isError;
@@ -4147,7 +4168,7 @@ ${result}`);
           if (!exec || signal.aborted) return stopped();
           this.mergeExec(s, exec, exec.outcome !== "unknown");
           this.markSaved(s, exec.saved);
-          const shown = exec.isError ? exec : this.withInstructions(parent, u.name, input, exec);
+          const shown = exec.isError ? exec : this.withReviewNote(s, u.name, input, this.withInstructions(parent, u.name, input, exec));
           this.recordOutcome(s, { id: u.id, name: u.name, input, state: "done", result: shown.text, isError: exec.isError, ...(exec.images ? { images: exec.images } : {}) }, exec.outcome);
           results.push({ type: "tool_result", tool_use_id: u.id, content: toolResultContent(forModel(shown), exec.images), is_error: exec.isError || undefined });
         }

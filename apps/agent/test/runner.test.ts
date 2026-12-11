@@ -6,7 +6,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { ActionResult, EditorStatus } from "ue-mcp/daemon";
-import { AgentRunner } from "../src/runner.js";
+import { AgentRunner, withReviewNote } from "../src/runner.js";
 import { BusyTracker } from "../src/busy.js";
 import { SessionStore } from "../src/sessions.js";
 import { SettingsStore } from "../src/settings.js";
@@ -1882,5 +1882,23 @@ describe("instruction files that join as the agent works", () => {
     const texts = results.map((r) => JSON.stringify(r.content));
     expect(texts[0]).toContain("Instructions from Source/Game/CLAUDE.md apply to this work in Source/Game");
     expect(texts[1]).not.toContain("Instructions from Source/Game/CLAUDE.md");
+  });
+});
+
+describe("a delete in a turn under review (#183)", () => {
+  const exec = { text: "Deleted /Game/M_Unused", isError: false };
+  const effects = { destructive: (c: string, m: string) => c === "asset" && m === "delete", readOnly: () => null };
+  const del = { action: "call", category: "asset", method: "delete", params: {} };
+
+  it("tells the model the change can be reverted from the review card, not that it is permanent", () => {
+    const r = withReviewNote(true, "ue_mcp", del, exec, effects);
+    expect(r.modelText).toContain("can be reverted from the review card");
+    expect(r.text).toBe(exec.text);
+  });
+
+  it("adds nothing outside review, to a failed call, or to a call that is not a delete", () => {
+    expect(withReviewNote(false, "ue_mcp", del, exec, effects)).toBe(exec);
+    expect(withReviewNote(true, "ue_mcp", del, { ...exec, isError: true }, effects).modelText).toBeUndefined();
+    expect(withReviewNote(true, "ue_mcp", { action: "call", category: "level", method: "spawn_actor" }, exec, effects)).toBe(exec);
   });
 });
