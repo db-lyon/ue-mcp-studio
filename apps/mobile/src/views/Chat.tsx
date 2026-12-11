@@ -9,7 +9,7 @@ import { useBack } from "../back";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, AppState, Pressable, RefreshControl, ScrollView, useWindowDimensions, View } from "react-native";
 import { SLASH_COMMANDS, contextView, parseSlashCommand, type ActionRunRequest, type FlowRunRequest, type SessionDetail, type SessionOps, type SessionSummary, type StudioSettings, type VendorId } from "@ue-mcp-studio/shared";
-import { NO_LIVE, applyLive, chatDialogs, sessionSettings, type LiveParts } from "@ue-mcp-studio/client-core";
+import { NO_LIVE, applyLive, chatDialogs, planWarning, sessionSettings, type LiveParts } from "@ue-mcp-studio/client-core";
 import { CHAT_INTRO, DetailLoader, SESSIONS_SLOW, SESSION_TRY_AGAIN, SESSION_TRY_AGAIN_LABEL, sessionLoadFailed, chatPane, composerPlaceholder, composerQueues, composerTarget, listedSubagents, sessionGone, subagentsLine, subagentsOf, subagentsPress, toMainFromThread, unreachable } from "@ue-mcp-studio/client-core";
 import { useProjectNav } from "../nav";
 import { writeLocation } from "../location";
@@ -28,6 +28,7 @@ import { pillsFor } from "../chat/pill-providers";
 import { PillRow } from "../chat/Pills";
 import { Threads } from "../chat/Threads";
 import { ContextMeter, ContextWarning } from "../chat/ContextMeter";
+import { PlanUsageSection, PlanWarningBar, usePlanUsage } from "../screens/chat/composer/PlanUsage";
 import { CompactContext } from "../screens/chat/items";
 import { SessionRow } from "../chat/SessionRow";
 import { AgentsGlyph, CheckpointsGlyph, Composer, type BarUtility } from "../chat/Composer";
@@ -502,6 +503,10 @@ export function Chat({ nav, initialSession = null, onSettings, active = true, on
   };
 
   const busy = detail?.status === "running" || detail?.status === "waiting";
+  // The sign-in plans' usage limits (#676): read as each turn ends, warned about from 80 % used.
+  const plan = usePlanUsage(busy, api.planUsage);
+  const planWarn = plan ? planWarning(plan.plans, plan.now) : null;
+  const [planDismissed, setPlanDismissed] = useState<string | null>(null);
   useEffect(() => setDiag({ entries: detail ? (Array.isArray(detail.transcript) ? detail.transcript.length : -2) : -1 }), [detail]);
   // The calls waiting for approval, so the thread a call waits in says it waits on the user.
   const asked = useMemo(() => new Set((detail?.approvals ?? []).map((a) => a.toolUseId)), [detail?.approvals]);
@@ -666,6 +671,7 @@ export function Chat({ nav, initialSession = null, onSettings, active = true, on
                   route={modelSettings.route}
                   onCompact={() => compactNow()}
                   owner={openThread ? "Main" : undefined}
+                  plans={<PlanUsageSection answer={plan} route={modelSettings.route} />}
                 />
               ) : null
             }
@@ -732,6 +738,7 @@ export function Chat({ nav, initialSession = null, onSettings, active = true, on
                         {meterView && meterView.level === "high" && !compacting && warnKey !== warnDismissed ? (
                           <ContextWarning view={meterView} runtime={runtimeCompacts} busy={busy} onCompact={() => compactNow()} onDismiss={() => setWarnDismissed(warnKey)} />
                         ) : null}
+                        {planWarn && planWarn.key !== planDismissed ? <PlanWarningBar warning={planWarn} onDismiss={() => setPlanDismissed(planWarn.key)} /> : null}
                         {!disconnected ? <PillRow pills={pills} actions={{}} onClear={clearPills} /> : null}
                         </View>
                         <View onLayout={(e) => setDiag({ composerH: e.nativeEvent.layout.height })}>

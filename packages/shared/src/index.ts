@@ -48,6 +48,30 @@ export const KEY_PROVIDER_IDS: readonly KeyProviderId[] = ["anthropic", "openai"
 export type SignInId = "chatgpt" | "claude" | "studio";
 export const SIGN_IN_IDS: readonly SignInId[] = ["chatgpt", "claude", "studio"];
 
+/**
+ * One of a sign-in plan's usage limits as its service last reported it: the
+ * share used (0-100, null when it was not said) and when it resets (ms since
+ * the epoch, null when it was not said). `rejected` once the limit stopped a
+ * request.
+ */
+export interface PlanWindow {
+  /** The service's name for the window: five_hour, seven_day, seven_day_opus, primary, secondary, ... */
+  kind: string;
+  used: number | null;
+  resetsAt: number | null;
+  /** The window's length in minutes, when the service says it. */
+  minutes?: number;
+  rejected?: boolean;
+}
+
+/** A sign-in's plan usage, read off its replies: only what the service sent, with when it was read. */
+export interface PlanUsage {
+  signIn: "claude" | "chatgpt";
+  windows: PlanWindow[];
+  /** When the last reading arrived, ms since the epoch. */
+  at: number;
+}
+
 /** Whether the panel offers the Studio plan sign-in. Off: it is hidden everywhere. */
 export const STUDIO_PLAN_AVAILABLE = false;
 

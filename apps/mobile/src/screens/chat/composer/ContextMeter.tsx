@@ -82,7 +82,9 @@ export function IconButton({ label, glyph, onPress }: { label: string; glyph: st
   );
 }
 
-export function ContextMeter({ context, totals, model, modelName, nameOf = (id) => id, listedWindow, busy, compacting, runtime, route = null, onCompact, owner, place = "above" }: {
+export function ContextMeter({ context, totals, model, modelName, nameOf = (id) => id, listedWindow, busy, compacting, runtime, route = null, onCompact, owner, place = "above", plans }: {
+  /** The sign-in plans' usage, shown last in the details (#676). */
+  plans?: ReactNode;
   /** Where the details open from the ring: above it (a bar at the bottom), below it (the chat header). */
   place?: "above" | "below";
   context: ContextUsage | undefined;
@@ -210,6 +212,7 @@ export function ContextMeter({ context, totals, model, modelName, nameOf = (id) 
                 {p("Spend adds up every request. Context is only what the next request starts from.")}
               </>
             ) : null}
+            {plans}
           </ScrollView>
         </View>
       </Modal>

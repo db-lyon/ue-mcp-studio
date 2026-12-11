@@ -57,6 +57,7 @@ import type { EditorOpBody } from "./editor-consent.js";
 import { projectApi } from "./project-api.js";
 import { viewportApi } from "./viewport.js";
 import { uploadChunked, uploadInParts } from "./composer.js";
+import type { PlanUsageAnswer } from "./plan-usage.js";
 
 const enc = encodeURIComponent;
 const S = "/v1/ext/studio";
@@ -138,6 +139,8 @@ export function studioApi(t: Transport) {
     settings: () => get<StudioSettings>(`${S}/settings`),
     saveSettings: (u: StudioSettingsUpdate) => send<StudioSettings>("PUT", `${S}/settings`, u),
     models: () => get<ModelCatalog>(`${S}/models`),
+    /** The sign-in plans' usage limits as their services last reported them (#676). */
+    planUsage: () => get<PlanUsageAnswer>(`${S}/plan-usage`),
     /** The session's own model (#553); null goes back to the Settings default. */
     setSessionModel: (id: string, choice: SessionModel | null) => send<{ choice: SessionModel | null }>("PUT", `${session(id)}/model`, choice),
     setSessionMode: (id: string, mode: SessionMode) => send<{ mode: SessionMode }>("PUT", `${session(id)}/mode`, { mode }),
