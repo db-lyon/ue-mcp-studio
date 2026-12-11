@@ -17,6 +17,8 @@ import type {
   EmailSignedIn,
   RegistryAccountView,
   ApprovalDecision,
+  ChatExport,
+  ChatExportFormat,
   AssetOpenResponse,
   FileReadResponse,
   AssetRef,
@@ -305,6 +307,9 @@ export const api = {
   /** Summarise the conversation to free context; the transcript stays whole. */
   retry: (id: string) => call<{ sessionId: string }>("POST", `/v1/ext/studio/sessions/${encodeURIComponent(id)}/retry`),
   compact: (id: string, instructions?: string) => call<{ sessionId: string }>("POST", `/v1/ext/studio/sessions/${encodeURIComponent(id)}/compact`, instructions ? { instructions } : {}),
+  /** A chat as Markdown or JSON, secrets redacted (#22). */
+  exportSession: (id: string, format: ChatExportFormat, stripFiles: boolean) =>
+    call<ChatExport>("GET", `/v1/ext/studio/sessions/${encodeURIComponent(id)}/export?format=${format}${stripFiles ? "&files=strip" : ""}`),
   approve: (id: string, approvalId: string, decision: ApprovalDecision) =>
     call<void>("POST", `/v1/ext/studio/sessions/${encodeURIComponent(id)}/approvals/${encodeURIComponent(approvalId)}`, { decision }),
   busy: () => call<BusyState>("GET", "/v1/ext/studio/busy"),

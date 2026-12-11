@@ -13,11 +13,12 @@ import { saveProjectNotify, useProjectNotify } from "../notifications/state";
 import Svg, { Path } from "react-native-svg";
 import { font, T, useSheetInsets, useTheme } from "../ui";
 import { buttonText, small } from "./styles";
+import { ExportSheet } from "./ExportSheet";
 
 export { listState, sessionLine };
 
-/** The row menu's height: four 44 px items, its padding and border. */
-const MENU_H = 4 * 44 + 10;
+/** The row menu's height: five 44 px items, its padding and border. */
+const MENU_H = 5 * 44 + 10;
 
 /**
  * .session-dot: shown while the session runs, waits or needs the user, or
@@ -50,6 +51,7 @@ export function SessionRow({ s, selected, onOpen, onChanged }: { s: SessionSumma
   const insets = useSheetInsets();
   const [confirm, setConfirm] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [title, setTitle] = useState(s.title);
   const settings = useSettingsApi();
   // Read when the menu first opens; the open project has usually read it already for its notifications.
@@ -157,6 +159,10 @@ export function SessionRow({ s, selected, onOpen, onChanged }: { s: SessionSumma
                 void saveProjectNotify(settings, muted ? { unmute: [s.id] } : { mute: [s.id] }).catch(() => undefined);
               })
             : null}
+          {item("Export", () => {
+            setMenu(false);
+            setExporting(true);
+          })}
           {item(s.archived ? "Restore" : "Archive", () => {
             setMenu(false);
             void update({ archived: !s.archived });
@@ -164,6 +170,7 @@ export function SessionRow({ s, selected, onOpen, onChanged }: { s: SessionSumma
           {item(confirm ? "Are you sure?" : "Delete", () => (confirm ? void remove() : setConfirm(true)), true)}
         </View>
       ) : null}
+      {exporting ? <ExportSheet open sessionId={s.id} title={s.title} api={api} onClose={() => setExporting(false)} /> : null}
     </View>
   );
 }

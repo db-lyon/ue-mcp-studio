@@ -1137,6 +1137,9 @@ main.view-changes { overflow: auto; }
 
 /* Feedback: a report for Studio's tracker. */
 .overlay-card.feedback { width: min(580px, 100%); }
+.export-formats { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.export-formats label, .export-strip { display: flex; align-items: flex-start; gap: 8px; }
+.export-buttons { display: flex; justify-content: flex-end; gap: 8px; }
 /* The shortcuts sheet: each group a title and rows of keys beside what they do. */
 .overlay-card.shortcuts { width: min(560px, 100%); }
 .shortcuts-group { display: flex; flex-direction: column; gap: 6px; }

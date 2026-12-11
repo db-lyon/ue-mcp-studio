@@ -891,6 +891,12 @@ export const SCENARIOS: Record<string, Scenario> = {
     hash: `#/chat/${SESSION_ID}`,
     session: inAskMode(),
   },
+  "chat-export": {
+    title: "Export in a session's menu: the dialog with Markdown or JSON, Leave out file contents, and the note that subagent threads are included and keys are redacted.",
+    hash: "#/chat",
+    session: withTools(),
+    clicks: [".session-more", ".session-export"],
+  },
   "fab-search": {
     title: "The agent suggests a Fab search: the Search on Fab card with the query and its filters, after the folded steps, and a link to fab.com's own search page.",
     hash: `#/chat/${SESSION_ID}`,

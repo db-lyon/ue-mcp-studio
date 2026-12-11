@@ -58,7 +58,7 @@ import { CLAUDE_SIGN_IN_AVAILABLE, IMAGE_EDGES, PROVIDERS, SESSION_MODES, modeNo
 import { approvePlan } from "./plan.js";
 import { setImageEdge } from "./images.js";
 import type { ActionRunRequest, ApprovalDecision, FlowRunRequest, FeedbackReport, VcsStatus, AttachmentUpload, ModelRoute, SessionUpdate, SignInId, StudioSettings, StudioSettingsUpdate, AccountUsage, StudioAccountResponse } from "@ue-mcp-studio/shared";
-import { MENTION_KINDS, splitActionName, type MentionKind } from "@ue-mcp-studio/shared";
+import { MENTION_KINDS, exportSession, splitActionName, type MentionKind } from "@ue-mcp-studio/shared";
 import { AgentRunner, RESTART_CAUSE_FILE } from "./runner.js";
 import { SessionStore, hasConversation, type StoredSession } from "./sessions.js";
 import { parseSessionModel, pinSessionModel, sessionModelOf, workerModelOf } from "./session-model.js";
@@ -831,6 +831,21 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
     if (!s) return missing(req.params.id);
     const result = resultOf(SessionStore.detail(s).transcript, req.params.callId);
     return result === null ? { status: 404, body: { error: `no call ${req.params.callId}` } } : { body: { result } };
+  });
+  // Export a chat (#22): Markdown or JSON, secrets redacted, file contents left out on request.
+  api.route("GET", "/sessions/:id/export", (req) => {
+    const s = store.get(req.params.id);
+    if (!s) return missing(req.params.id);
+    const format = req.query.format === "json" ? "json" : req.query.format === "markdown" || req.query.format === undefined ? "markdown" : null;
+    if (!format) return bad("format must be markdown or json");
+    // A long result the session keeps apart is read back, so the export has every output.
+    const full = SessionStore.detail(s).transcript;
+    const transcript = s.transcript.map((t) => {
+      if (t.kind !== "tool" || t.call.result !== undefined || t.call.resultSize === undefined) return t;
+      const result = resultOf(full, t.call.id);
+      return result === null ? t : { ...t, call: { ...t.call, result } };
+    });
+    return { body: exportSession({ id: s.id, title: s.title, createdAt: s.createdAt, updatedAt: s.updatedAt, model: s.model, mode: s.mode, tokens: s.tokens, transcript }, { format, stripFiles: req.query.files === "strip" }) };
   });
   api.route("DELETE", "/sessions/:id", (req) => {
     const s = store.get(req.params.id);
