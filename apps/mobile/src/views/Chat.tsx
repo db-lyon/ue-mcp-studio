@@ -20,6 +20,7 @@ import { publishRecentSessions } from "../native/shortcuts";
 import { Banner, Button, font, labelFont, NavBarBacking, T, useAvoidedInsets, useSheetInsets, useTheme, type Theme } from "../ui";
 import { ConnectModel, ModelAndEffort, ModelPicker, useCatalog } from "./ModelPicker";
 import { ModeToggle } from "../screens/chat/composer/ModeToggle";
+import { PlanContext, planAgents, type PlanView } from "../chat/Plan";
 import { useDaemonState, useDismissed, useSeen } from "../chat/hooks";
 import { EditMessageContext, EntryBoundary, MainTranscript, TranscriptFromContext, SubagentThread, type EditMode } from "../chat/Transcript";
 import { QueuedMessages } from "../chat/Queue";
@@ -494,6 +495,11 @@ export function Chat({ nav, initialSession = null, onSettings, active = true, on
     },
     [markSeen],
   );
+  // The session's plan for its checklist in the transcript, with the subagents each step started (#21).
+  const planView = useMemo<PlanView>(
+    () => ({ plan: detail?.plan ?? null, agents: planAgents(detail?.transcript ?? []), onOpen: openThreadId }),
+    [detail?.plan, detail?.transcript, openThreadId],
+  );
   const stopSubagent = (id: string) => {
     if (selected) void api.stopSubagent(selected, id).catch((e: Error) => failWith(() => stopSubagent(id))(e));
   };
@@ -702,7 +708,9 @@ export function Chat({ nav, initialSession = null, onSettings, active = true, on
                         <View style={{ flex: 1, minHeight: 0, overflow: "hidden" }} onLayout={(e) => setDiag({ boxH: e.nativeEvent.layout.height })}>
                           {/* A part that cannot draw says so in its place; the header, cards and composer stay. */}
                           <ErrorBoundary what="The conversation" where="Chat > Conversation" resetKey={detail.id}>
-                            <MainTranscript key={detail.id} more={(detail.from ?? 0) > 0 ? olderEntries : undefined} transcript={detail.transcript} status={detail.status} streaming={streaming} live={liveParts} waitingCause={detail.waitingCause} error={detail.error} onOpen={openThreadId} onStop={stopSubagent} hidden={!!drawerId} sent={sent} />
+                            <PlanContext.Provider value={planView}>
+                              <MainTranscript key={detail.id} more={(detail.from ?? 0) > 0 ? olderEntries : undefined} transcript={detail.transcript} status={detail.status} streaming={streaming} live={liveParts} waitingCause={detail.waitingCause} error={detail.error} onOpen={openThreadId} onStop={stopSubagent} hidden={!!drawerId} sent={sent} />
+                            </PlanContext.Provider>
                           </ErrorBoundary>
                           {drawerAgent ? (
                             <Animated.View

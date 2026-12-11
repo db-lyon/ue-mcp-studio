@@ -13,7 +13,8 @@ import { SettingsStore } from "../src/settings.js";
 import { GatewayProvider, type ModelProvider, type ModelRequest, type ModelTurn } from "../src/providers.js";
 import { validateInput, type AgentHost } from "../src/tools.js";
 import { pngBytes } from "./image-fixtures.js";
-import { DEFAULT_USAGE, isAskRefusal, type UsageSettings } from "@ue-mcp-studio/shared";
+import { DEFAULT_USAGE, isAskRefusal, isPlanRefusal, type UsageSettings } from "@ue-mcp-studio/shared";
+import { approvePlan } from "../src/plan.js";
 import { loadout } from "../src/native.js";
 import { composeNative, type NativeRun } from "../src/native-runtime.js";
 import { setRipgrep } from "../src/local-tools.js";
@@ -136,7 +137,7 @@ describe("a turn", () => {
     expect(fin.transcript.map((t) => t.kind)).toEqual(["user", "tool", "assistant"]);
     expect(host.published.some((e) => e.type === "turn.delta")).toBe(true);
     // The model request carries the cached system prompt and the two tools.
-    expect(model.requests[0].tools.map((t) => (t as { name: string }).name)).toEqual(["ue_mcp", "editor_restart", "shell", "read_file", "write_file", "edit_file", "glob", "grep", "web_fetch", "agent", "agent_list", "agent_read", "agent_message", "agent_stop", "ask_user", "notify_user"]);
+    expect(model.requests[0].tools.map((t) => (t as { name: string }).name)).toEqual(["ue_mcp", "editor_restart", "shell", "read_file", "write_file", "edit_file", "glob", "grep", "web_fetch", "agent", "agent_list", "agent_read", "agent_message", "agent_stop", "ask_user", "notify_user", "propose_plan", "update_plan"]);
   });
 
   it("finds and describes actions through ue-mcp's own discovery actions", async () => {
@@ -886,6 +887,83 @@ describe("Ask mode (#20)", () => {
     await runner.send(s.id, "what is in the level");
     expect(host.accesses).toEqual([undefined]);
     expect(store.get(s.id)!.transcript.find((t) => t.kind === "user")).not.toHaveProperty("mode");
+  });
+});
+
+describe("Plan mode (#21)", () => {
+  const effects = { destructive: () => false, readOnly: (_c: string, m: string) => m.startsWith("get_") };
+  const use = (id: string, name: string, input: Record<string, unknown>) => ({ type: "tool_use", id, name, input }) as never;
+  const turn = (...content: never[]): ModelTurn => ({ content, stopReason: "tool_use" });
+  const isSub = (req: ModelRequest) => req.system.some((b) => b.text.includes("You are a subagent"));
+
+  it("reads and proposes, then carries out an approved three-step plan, ticking each step, with its subagent linked to step 1", async () => {
+    const main: Array<() => ModelTurn> = [
+      // Exploring: a read runs, a change is refused with Plan mode's wording.
+      () => turn(use("r1", "ue_mcp", { action: "call", category: "level", method: "get_actors", args: {} }), use("w1", "ue_mcp", { action: "call", category: "level", method: "spawn_actor", args: {} })),
+      () => turn(use("p1", "propose_plan", { steps: ["Survey the doors", "Add easing to the hinge", "Check it in PIE"] })),
+      () => text("Here is my plan."),
+      // After approval: step 1 with a subagent, then 2 and 3.
+      () => turn(use("u1", "update_plan", { step: 1, state: "doing" }), use("a1", "agent", { description: "Survey doors", prompt: "list the doors" })),
+      () => turn(use("u2", "update_plan", { step: 1, state: "done" }), use("u3", "update_plan", { step: 2, state: "doing" }), use("e1", "ue_mcp", { action: "call", category: "level", method: "spawn_actor", args: {} })),
+      () => turn(use("u4", "update_plan", { step: 2, state: "done" }), use("u5", "update_plan", { step: 3, state: "done" })),
+      () => text("Done."),
+    ];
+    const model: ModelProvider = {
+      async run(req) {
+        if (isSub(req)) return text("Three doors.");
+        const next = main.shift();
+        if (!next) throw new Error("script exhausted");
+        return next();
+      },
+    };
+    const runner = new AgentRunner({ host, store, provider: () => model, model: () => "claude-opus-5-5", effects, approvals: () => ({ shell: "allow", files: "allow", editorRestart: "allow", destructive: "allow" }) });
+    const s = store.create();
+    s.mode = "plan";
+    store.save(s);
+    await runner.send(s.id, "make the doors ease open");
+
+    let now = store.get(s.id)!;
+    expect(host.calls.map((c) => c.action)).toEqual(["get_actors"]);
+    const refused = now.transcript.find((t) => t.kind === "tool" && t.call.id === "w1");
+    expect(isPlanRefusal(refused?.kind === "tool" ? refused.call.result : undefined)).toBe(true);
+    expect(now.plan).toMatchObject({ status: "proposed", callId: "p1", steps: [{ text: "Survey the doors", state: "todo" }, { state: "todo" }, { state: "todo" }] });
+
+    // The user edits step 3 and approves.
+    const r = approvePlan(now, ["Survey the doors", "Add easing to the hinge", "Check it in PIE and fix what looks wrong"]);
+    expect("message" in r).toBe(true);
+    store.save(now);
+    await runner.send(s.id, (r as { message: string }).message);
+    await until(() => store.get(s.id)!.status === "idle");
+
+    now = store.get(s.id)!;
+    expect(now.mode).toBeUndefined();
+    expect(now.plan?.status).toBe("approved");
+    expect(now.plan?.steps.map((x) => x.state)).toEqual(["done", "done", "done"]);
+    expect(now.plan?.steps[2].text).toBe("Check it in PIE and fix what looks wrong");
+    const agent = now.transcript.find((t) => t.kind === "tool" && t.call.id === "a1");
+    expect(agent?.kind === "tool" && agent.call.planStep).toBe(0);
+    const edit = now.transcript.find((t) => t.kind === "tool" && t.call.id === "e1");
+    expect(edit?.kind === "tool" && edit.call).toMatchObject({ outcome: "done", planStep: 1 });
+    expect(host.calls.map((c) => c.action)).toEqual(["get_actors", "spawn_actor"]);
+  });
+
+  it("refuses propose_plan outside Plan mode, update_plan without an approved plan, and approving twice", async () => {
+    const model = new ScriptedModel([
+      () => turn(use("p1", "propose_plan", { steps: ["a"] }), use("u1", "update_plan", { step: 1, state: "done" })),
+      () => text("ok"),
+    ]);
+    const runner = new AgentRunner({ host, store, provider: () => model, model: () => "claude-opus-5-5", effects });
+    const s = store.create();
+    await runner.send(s.id, "go");
+    const now = store.get(s.id)!;
+    const result = (id: string) => {
+      const e = now.transcript.find((t) => t.kind === "tool" && t.call.id === id);
+      return e?.kind === "tool" ? e.call : undefined;
+    };
+    expect(result("p1")).toMatchObject({ outcome: "error", result: expect.stringMatching(/only in Plan mode/) });
+    expect(result("u1")).toMatchObject({ outcome: "error", result: expect.stringMatching(/no approved plan/) });
+    expect(now.plan).toBeUndefined();
+    expect(approvePlan(now, undefined)).toMatchObject({ conflict: true });
   });
 });
 

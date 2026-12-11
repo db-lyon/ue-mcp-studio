@@ -525,6 +525,30 @@ function inAskMode(): SessionDetail {
   };
 }
 
+/** Plan mode (#21): the plan proposed and waiting, or approved and ticking off with a subagent under its step. */
+function inPlanMode(approved: boolean): SessionDetail {
+  const d = detail("Ease the doors open", []);
+  const steps = ["Find every door Blueprint and how it drives its hinge", "Replace the snap in UDoorComponent::TickComponent with an eased open over 0.4 s", "Build, then open each door in PIE and check it eases"];
+  const states = ["done", "doing", "todo"] as const;
+  return {
+    ...d,
+    mode: approved ? "agent" : "plan",
+    plan: { steps: steps.map((text, i) => ({ text, state: approved ? states[i] : "todo" })), status: approved ? "approved" : "proposed", callId: "pl-3", at: ago(2) },
+    transcript: [
+      { kind: "user", text: "The doors snap open. Make them ease, and plan it first.", at: ago(4), mode: "plan" },
+      { kind: "tool", call: { id: "pl-1", name: "grep", input: { pattern: "Hinge", path: "Source" }, outcome: "done", startedAt: ago(4), endedAt: ago(4), result: "Source/StudioE2E/Door/DoorComponent.cpp:42" } },
+      { kind: "tool", call: { id: "pl-2", name: "read_file", input: { path: "Source/StudioE2E/Door/DoorComponent.cpp" }, outcome: "done", startedAt: ago(3), endedAt: ago(3), result: "float Alpha = 1.f;" } },
+      { kind: "tool", call: { id: "pl-3", name: "propose_plan", input: { steps }, outcome: "done", startedAt: ago(3), endedAt: ago(3), result: "The plan of 3 steps is shown to the user." } },
+      { kind: "assistant", text: "The hinge jumps straight to its end angle. Here is how I would ease it.", at: ago(3) },
+      ...(approved ? [
+        { kind: "user" as const, text: `I approve this plan. Carry it out:\n\n${steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}`, at: ago(2) },
+        { kind: "tool" as const, call: { id: "pl-4", name: "agent", input: { description: "Find door Blueprints", prompt: "List every door Blueprint" }, outcome: "done" as const, planStep: 0, startedAt: ago(2), endedAt: ago(1), result: "BP_Door and BP_DoorDouble use UDoorComponent." } },
+        { kind: "tool" as const, call: { id: "pl-5", name: "edit_file", input: { path: "Source/StudioE2E/Door/DoorComponent.cpp", old_string: "float Alpha = 1.f;", new_string: "float Alpha = FMath::InterpEaseInOut(0.f, 1.f, T, 2.f);" }, outcome: "pending" as const, planStep: 1, startedAt: ago(0) } },
+      ] : []),
+    ],
+  };
+}
+
 const GUARD_FORM = {
   id: "form-guard", sessionId: SESSION_ID, call: "asset(delete)", at: new Date().toISOString(),
   message: "Guard review-deletes blocked asset(delete): deleting assets needs a review in this project. Allow this call?",
@@ -826,6 +850,16 @@ export const SCENARIOS: Record<string, Scenario> = {
     title: "A session in Ask mode: Ask chosen in the composer, the Ask badge on the message, an edit Ask mode refused with Switch to Agent under it, and the answer from what the agent read.",
     hash: `#/chat/${SESSION_ID}`,
     session: inAskMode(),
+  },
+  "plan-proposed": {
+    title: "Plan mode: Plan chosen in the composer, the agent's reads folded, and its proposed three-step plan with editable steps and Approve plan.",
+    hash: `#/chat/${SESSION_ID}`,
+    session: inPlanMode(false),
+  },
+  "plan-running": {
+    title: "An approved plan carried out in Agent mode: step 1 ticked with its subagent linked under it, step 2 in progress, step 3 to do.",
+    hash: `#/chat/${SESSION_ID}`,
+    session: inPlanMode(true),
   },
   "guard-cards": {
     title: "A ue-mcp guard in the chat: the block card under a delete the no-deletes guard refused, and review-deletes asking whether to allow the next one, with Allow once, Allow for this session and Deny.",

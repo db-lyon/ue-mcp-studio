@@ -55,6 +55,7 @@ import { ActionCatalog } from "./action-catalog.js";
 import type { AgentHost } from "./tools.js";
 import { registerFlowModel, type ModelHost } from "./flow-model.js";
 import { CLAUDE_SIGN_IN_AVAILABLE, IMAGE_EDGES, PROVIDERS, SESSION_MODES, modeNote, type SessionMode } from "@ue-mcp-studio/shared";
+import { approvePlan } from "./plan.js";
 import { setImageEdge } from "./images.js";
 import type { ActionRunRequest, ApprovalDecision, FlowRunRequest, FeedbackReport, VcsStatus, AttachmentUpload, ModelRoute, SessionUpdate, SignInId, StudioSettings, StudioSettingsUpdate, AccountUsage, StudioAccountResponse } from "@ue-mcp-studio/shared";
 import { MENTION_KINDS, splitActionName, type MentionKind } from "@ue-mcp-studio/shared";
@@ -868,7 +869,7 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
     if (!s) return missing(req.params.id);
     const mode = (req.body as { mode?: unknown } | null)?.mode;
     if (!SESSION_MODES.includes(mode as SessionMode)) return bad(`mode must be one of ${SESSION_MODES.join(", ")}`);
-    const next = mode === "ask" ? "ask" : undefined;
+    const next = mode === "agent" ? undefined : (mode as SessionMode);
     if (s.mode !== next) {
       s.mode = next;
       s.notes.push(modeNote(mode as SessionMode));
@@ -876,6 +877,18 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
       api.events.publish("session.changed", { sessionId: s.id, status: s.status, waitingCause: s.waitingCause });
     }
     return { body: { mode: s.mode ?? "agent" } };
+  });
+  // The user approves the proposed plan, as proposed or with the steps edited (#21): the session switches to
+  // Agent mode and the agent is sent the steps to carry out, ticking them with update_plan.
+  api.route("POST", "/sessions/:id/plan/approve", (req) => {
+    const s = store.get(req.params.id);
+    if (!s) return missing(req.params.id);
+    const r = approvePlan(s, (req.body as { steps?: unknown } | null)?.steps);
+    if ("error" in r) return r.conflict ? { status: 409, body: { error: r.error } } : bad(r.error);
+    store.save(s);
+    api.events.publish("session.changed", { sessionId: s.id, status: s.status, waitingCause: s.waitingCause });
+    runner.send(s.id, r.message).catch((e) => api.log.warn(`the approved plan in session ${s.id} did not reach the agent`, e));
+    return { body: { plan: s.plan } };
   });
   // A dropped or pasted file, saved before the message that carries it is sent.
   api.route("POST", "/sessions/:id/attachments", (req) => {
@@ -1178,8 +1191,10 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
     connected: () => route() !== null,
     create: (title, mode) => {
       const s = store.create(title);
-      if (mode === "ask") {
-        s.mode = "ask";
+      if (mode !== "agent") {
+        s.mode = mode;
+        // Told with the first message, as a switch in the composer is.
+        s.notes.push(modeNote(mode).replace("The user switched this session to", "This session is in"));
         store.save(s);
       }
       return s;

@@ -11,12 +11,13 @@
 import {
   ASK_USER_MAX_OPTIONS, ASK_USER_MAX_QUESTIONS, ASK_USER_MIN_OPTIONS, ASK_USER_SINGLE_ID, ASK_USER_TOOL,
   askAnswers, askRemaining, askUserFields, type AskCard, type AskOption, type AskQuestion, type TranscriptEntry,
+  PLAN_MAX_STEPS, PLAN_STEP_MAX, PROPOSE_PLAN_TOOL, UPDATE_PLAN_TOOL, cleanSteps, type PlanStepState, type SessionMode, type SessionPlan,
 } from "@ue-mcp-studio/shared";
 import type { ElicitParams, ElicitResult } from "./forms.js";
 
 export const ASK_USER = ASK_USER_TOOL;
 export const NOTIFY_USER = "notify_user";
-export const USER_TOOL_NAMES: readonly string[] = [ASK_USER, NOTIFY_USER];
+export const USER_TOOL_NAMES: readonly string[] = [ASK_USER, NOTIFY_USER, PROPOSE_PLAN_TOOL, UPDATE_PLAN_TOOL];
 export const isUserTool = (name: string): boolean => USER_TOOL_NAMES.includes(name);
 
 /** The most notifications the agent sends in one turn of a session. */
@@ -90,6 +91,32 @@ export const USER_TOOLS = [
       required: ["title", "text"],
     },
   },
+  {
+    name: PROPOSE_PLAN_TOOL,
+    description: "Only in Plan mode: propose your plan as numbered steps for the user to approve. It shows as a checklist in the chat, where they edit the steps, ask for changes or approve. "
+      + "Explore first, reading what you need; then propose and end your turn without making any change. Proposing again replaces the plan. "
+      + "Once they approve, the session switches to Agent mode and you get the steps to carry out.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        steps: { type: "array", items: { type: "string" }, minItems: 1, maxItems: PLAN_MAX_STEPS, description: `The steps in order, each one plain sentence of what you will do (at most ${PLAN_STEP_MAX} characters)` },
+      },
+      required: ["steps"],
+    },
+  },
+  {
+    name: UPDATE_PLAN_TOOL,
+    description: "While carrying out an approved plan, tick its steps: mark a step doing as you start it and done when it is finished, or skipped when it turned out not to be needed. "
+      + "The user watches the checklist tick off. Work started while a step is doing, subagents included, is shown under that step.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        step: { type: "integer", minimum: 1, description: "The step's number, from 1" },
+        state: { type: "string", enum: ["doing", "done", "skipped"], description: "What the step is now" },
+      },
+      required: ["step", "state"],
+    },
+  },
 ];
 
 /** What a subagent's call to one of these tools is answered with. */
@@ -105,6 +132,8 @@ export interface UserToolControl {
   notify?(title: string, text: string): unknown;
   /** Take one of this turn's notifications: false once NOTICES_PER_TURN were sent. */
   takeNotice(): boolean;
+  /** The session's plan and mode, and a way to keep a changed plan (#21). Absent where a session has no plan. */
+  plan?: { mode(): SessionMode; get(): SessionPlan | undefined; set(plan: SessionPlan): void; callId: string };
 }
 
 type Result = { text: string; isError: boolean };
@@ -116,7 +145,34 @@ export async function runUserTool(name: string, input: Record<string, unknown>, 
   if (parent) return fail(SUBAGENT_CANNOT_REACH_USER);
   if (name === ASK_USER) return ask(input, c, signal);
   if (name === NOTIFY_USER) return notify(input, c);
+  if (name === PROPOSE_PLAN_TOOL) return proposePlan(input, c);
+  if (name === UPDATE_PLAN_TOOL) return updatePlan(input, c);
   return fail(`Unknown tool ${name}.`);
+}
+
+/** propose_plan: in Plan mode only, the steps become the session's proposed plan, replacing an earlier one. */
+function proposePlan(input: Record<string, unknown>, c: UserToolControl): Result {
+  if (!c.plan) return fail("Plans are not kept here.");
+  if (c.plan.mode() !== "plan") return fail("propose_plan works only in Plan mode, which the user turns on in the composer. Carry the work out, or ask the user with ask_user.");
+  const steps = cleanSteps(input.steps);
+  if (typeof steps === "string") return fail(`Give the plan as steps: ${steps}.`);
+  c.plan.set({ steps: steps.map((text) => ({ text, state: "todo" })), status: "proposed", callId: c.plan.callId, at: new Date().toISOString() });
+  return { text: `The plan of ${steps.length} step${steps.length === 1 ? "" : "s"} is shown to the user. End your turn now: they approve it, edit it or ask for changes.`, isError: false };
+}
+
+/** update_plan: tick a step of the approved plan. */
+function updatePlan(input: Record<string, unknown>, c: UserToolControl): Result {
+  const plan = c.plan?.get();
+  if (!c.plan || !plan || plan.status !== "approved") return fail("There is no approved plan to tick. update_plan is for carrying out a plan the user approved.");
+  const n = typeof input.step === "number" ? Math.trunc(input.step) : Number.NaN;
+  if (!(n >= 1 && n <= plan.steps.length)) return fail(`Give step as a number from 1 to ${plan.steps.length}.`);
+  const state = input.state as PlanStepState;
+  if (state !== "doing" && state !== "done" && state !== "skipped") return fail("Give state as doing, done or skipped.");
+  // One step is doing at a time: starting a step finishes none, but leaves only it doing.
+  const steps = plan.steps.map((s, i) => (i === n - 1 ? { ...s, state } : state === "doing" && s.state === "doing" ? { ...s, state: "todo" as const } : s));
+  c.plan.set({ ...plan, steps });
+  const left = steps.filter((s) => s.state === "todo" || s.state === "doing").length;
+  return { text: left ? `Step ${n} is ${state}. ${left} step${left === 1 ? "" : "s"} left.` : `Step ${n} is ${state}. Every step is finished.`, isError: false };
 }
 
 /** The options a question's input gives: plain strings or { label, description, recommended }. A string when they are not valid. */

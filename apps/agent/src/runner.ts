@@ -16,6 +16,7 @@
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { PLAN_TOOL_NAMES, currentStep, readsOnly } from "@ue-mcp-studio/shared";
 import { DEFAULT_USAGE, type ApprovalDecision, type ApprovalKind, type Approvals, type ApprovalRequest, type Effort, type TranscriptEntry, type UsageSettings } from "@ue-mcp-studio/shared";
 import { AUTO_COMPACT_FRACTION, EMPTY_TOTALS, contextTokens, contextWindowOf, estimateTokens, requestCost, type CompactionRecord } from "@ue-mcp-studio/shared";
 import type { ContentBlock, ModelProvider, ModelTurn, MessageParam, WebSearchRecord } from "./providers.js";
@@ -763,7 +764,7 @@ export class AgentRunner {
     // An Ask mode session's editor calls run under ue-mcp's read-only access too, so ue-mcp refuses a change
     // Studio's own check let through (callAction.access, ue-mcp#1484). An older daemon ignores the option.
     const access = (opts?: TurnCallOptions): TurnCallOptions | undefined =>
-      this.o.store.get(sessionId)?.mode === "ask" ? ({ ...(opts ?? {}), access: "read-only" } as TurnCallOptions) : opts;
+      readsOnly(this.o.store.get(sessionId)?.mode) ? ({ ...(opts ?? {}), access: "read-only" } as TurnCallOptions) : opts;
     if (!this.attributes && !this.participants) {
       return new Proxy(host, { get: (t, k) => (k === "callAction" ? (c: string, a: string, args?: Record<string, unknown>, opts?: TurnCallOptions) => t.callAction(c, a, args, access(opts)) : Reflect.get(t, k)) });
     }
@@ -910,6 +911,28 @@ export class AgentRunner {
       ...(forms ? { ask: (params, sig, card) => forms.ask(s.id, name, params, sig, card), askLater: (message, card) => void forms.askLater(s.id, name, message, card) } : {}),
       ...(notify ? { notify: (title, text) => notify(s.id, title, text) } : {}),
       takeNotice: () => this.noticeLimit.take(s.id, s.transcript),
+      plan: {
+        callId,
+        mode: () => this.require(sessionId).mode ?? "agent",
+        get: () => this.require(sessionId).plan,
+        set: (plan) => {
+          const now = this.require(sessionId);
+          now.plan = plan;
+          // The calls the model made after this one in the same reply were recorded, and may have started, before
+          // this ran: up to the next plan call, they belong to the step it started.
+          const step = (input as { state?: unknown }).state === "doing" ? currentStep(plan) : null;
+          const at = now.transcript.findIndex((t) => t.kind === "tool" && t.call.id === callId);
+          if (step !== null && at >= 0) {
+            for (const t of now.transcript.slice(at + 1)) {
+              if (t.kind !== "tool" || t.parent) continue;
+              if (PLAN_TOOL_NAMES.includes(t.call.name)) break;
+              t.call.planStep = step;
+            }
+          }
+          this.o.store.save(now);
+          this.o.host.events.publish("session.changed", { sessionId: now.id, status: now.status, waitingCause: now.waitingCause });
+        },
+      },
     }, signal);
     return { text: r.text, isError: r.isError, outcome: r.isError ? "error" : "done", touched: [], saved: [] };
   }
@@ -1775,7 +1798,7 @@ export class AgentRunner {
       text,
       at: now(),
       ...(attachments.length ? { attachments: attachments.map(({ id, name, type, size }) => ({ id, name, type, size })) } : {}),
-      ...(s.mode === "ask" ? { mode: "ask" as const } : {}),
+      ...(s.mode && s.mode !== "agent" ? { mode: s.mode } : {}),
     });
     s.turn = { start: s.transcript.length - 1, mutations: 0, targets: [] };
     // A new turn starts after any message taken out earlier, even one an edit cut the transcript back past.
@@ -2833,7 +2856,7 @@ ${result}`);
       text,
       at: now(),
       ...(attachments.length ? { attachments: attachments.map(({ id, name, type, size }) => ({ id, name, type, size })) } : {}),
-      ...(s.mode === "ask" ? { mode: "ask" as const } : {}),
+      ...(s.mode && s.mode !== "agent" ? { mode: s.mode } : {}),
     });
     s.draft = "";
     this.o.store.save(s);
@@ -3387,9 +3410,9 @@ ${result}`);
    * run it, or why it must not run: declined, or the turn was stopped.
    */
   private async gate(s: StoredSession, toolUseId: string, name: string, input: Record<string, unknown>, signal: AbortSignal, kindOf?: ApprovalKind | null): Promise<GateResult> {
-    // Ask mode refuses anything but a read before an approval is even asked for (#20).
-    if (s.mode === "ask") {
-      const refused = askModeRefusal(name, input, this.o.effects ?? NO_EFFECTS);
+    // Ask mode, and Plan mode until its plan is approved, refuse anything but a read before an approval is even asked for (#20, #21).
+    if (s.mode === "ask" || s.mode === "plan") {
+      const refused = askModeRefusal(name, input, this.o.effects ?? NO_EFFECTS, s.mode);
       if (refused) return { declined: refused };
     }
     const kind = kindOf !== undefined ? kindOf : approvalKind(name, input, this.o.effects ?? NO_EFFECTS);
@@ -3766,6 +3789,11 @@ ${result}`);
 
   private addEntry(s: StoredSession, entry: TranscriptEntry): void {
     if (entry.kind === "tool" && this.queuedEarly.delete(entry.call.id)) entry.call.queued = true;
+    // Work started while an approved plan's step is doing belongs to that step (#21): a subagent links back to it.
+    if (entry.kind === "tool" && !PLAN_TOOL_NAMES.includes(entry.call.name)) {
+      const step = currentStep(s.plan);
+      if (step !== null) entry.call.planStep = step;
+    }
     if (entry.kind === "assistant" && !entry.images && this.o.replyImages) {
       try {
         const images = this.o.replyImages(entry.text);

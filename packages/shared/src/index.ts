@@ -359,6 +359,8 @@ export interface ToolCallRecord {
   resultSize?: number;
   /** The images the model was shown with the result, kept as the session's files. */
   images?: Attachment[];
+  /** The approved plan's step being worked on when the call started, as an index (#21): a subagent links back to it. */
+  planStep?: number;
   startedAt: string;
   endedAt?: string;
 }
@@ -530,8 +532,10 @@ export interface SessionDetail extends SessionSummary {
    * yet and runs on the default. Absent from a daemon older than this field.
    */
   choice?: SessionModel | null;
-  /** Agent changes things; Ask only reads (#20). Absent from an older agent: Agent. */
+  /** Agent changes things; Ask only reads (#20); Plan reads and proposes a plan (#21). Absent from an older agent: Agent. */
   mode?: SessionMode;
+  /** The plan proposed in Plan mode, then carried out with its steps ticked (#21). Null or absent: none. */
+  plan?: SessionPlan | null;
   /** The session's checkpoints, oldest first: each reviewed turn, restore and playtest loop attempt. */
   timeline?: TimelineMark[];
   /** Input and output tokens each agent spent this session: "main", or a subagent's agent call id. */
@@ -1157,3 +1161,5 @@ export * from "./ask-user.js";
 export * from "./guard.js";
 export * from "./ask-mode.js";
 import type { SessionMode } from "./ask-mode.js";
+export * from "./plan.js";
+import type { SessionPlan } from "./plan.js";

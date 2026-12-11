@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { SESSION_MODES, SESSION_MODE_HELP, SESSION_MODE_NAME, type SessionMode } from "@ue-mcp-studio/shared";
+import { SESSION_MODES, SESSION_MODE_HELP, SESSION_MODE_NAME, nextMode, type SessionMode } from "@ue-mcp-studio/shared";
 import { api } from "../api";
 import { atMost, useBarTier } from "./barTier";
 
@@ -24,9 +24,10 @@ export function ModeToggle({ sessionId, mode }: { sessionId: string; mode: Sessi
       },
     );
   };
-  // A narrow bar keeps one button, the mode now, that switches to the other.
-  if (atMost("merged", tier)) {
-    const other: SessionMode = mode === "ask" ? "agent" : "ask";
+  // Below the full bar, one button, the mode now, that moves to the next one: early enough that the
+  // utilities never fold at a width where a narrower bar would show them.
+  if (atMost("compact", tier)) {
+    const other = nextMode(mode);
     return (
       <button type="button" className={`mode-toggle mode-option on${pending ? " pending" : ""}`} disabled={!!pending} aria-label={`Session mode: ${SESSION_MODE_NAME[mode]}. Switch to ${SESSION_MODE_NAME[other]}`} title={error ?? `${SESSION_MODE_HELP[mode]} Click for ${SESSION_MODE_NAME[other]}.`} onClick={() => pick(other)}>
         {SESSION_MODE_NAME[pending ?? mode]}
