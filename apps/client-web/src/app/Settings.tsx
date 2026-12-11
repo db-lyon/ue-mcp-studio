@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Machine } from "./App";
-import { host, type AppUpdate, type Channel } from "./native";
+import { host, type AppUpdate, type Background, type Channel } from "./native";
 import { appUpdateLine, channelLabel } from "./model";
 import { useBusy } from "./busy";
 import { Busy } from "./BusyLabel";
@@ -42,6 +42,7 @@ export function SettingsView({ m }: { m: Machine }) {
       ) : (
         <NodeCard state={state} refreshNode={m.refreshNode} onInstalled={() => void m.refresh()} />
       )}
+      <BackgroundCard />
       <div className="app-row">
         <div className="app-row-main">
           <div className="app-row-title"><span className="app-row-name">Projects</span></div>
@@ -51,6 +52,44 @@ export function SettingsView({ m }: { m: Machine }) {
         <div className="app-row-actions"><button disabled={addBusy} onClick={() => void add()}>{addBusy ? <Busy>Adding</Busy> : "Add project"}</button></div>
       </div>
     </section>
+  );
+}
+
+/**
+ * The notification area and starting with Windows (#365). Shown once the
+ * host has said what is set; an older host without them leaves it out.
+ */
+export function BackgroundCard() {
+  const [b, setB] = useState<Background | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    const get = host()?.getbackground;
+    if (get) void get().then(setB, () => setB(null));
+  }, []);
+  if (!host()?.getbackground || !b) return null;
+  const save = async (change: { tray?: boolean; startup?: boolean }) => {
+    setSaving(true);
+    setError(null);
+    const r = await host()!.setbackground!(change).catch(() => null);
+    setSaving(false);
+    if (r) setB(r);
+    if (!r?.ok) setError(r?.error ?? "The setting was not saved.");
+  };
+  return (
+    <div className="app-row app-background">
+      <div className="app-row-main">
+        <div className="app-row-title"><span className="app-row-name">Notification area</span></div>
+        <label className="small app-check">
+          <input type="checkbox" checked={b.tray} disabled={saving} onChange={(e) => void save({ tray: e.target.checked })} /> Keep UE-MCP Launcher in the notification area when its window closes
+        </label>
+        <label className="small app-check">
+          <input type="checkbox" checked={b.startup} disabled={saving} onChange={(e) => void save({ startup: e.target.checked })} /> Start with Windows, in the notification area
+        </label>
+        <div className="dim small">The icon shows how many daemons are running, and its menu opens any project's Studio. Quit from the icon's menu.</div>
+        {error && <div className="banner bad small" role="alert">{error}</div>}
+      </div>
+    </div>
   );
 }
 

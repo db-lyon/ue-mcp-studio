@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { AppUpdateCard } from "./Settings";
+import { AppUpdateCard, BackgroundCard } from "./Settings";
 import { appSlot, type AppUpdate, type Channel } from "./native";
 
 /** A stand-in host keeping one channel, as UE-MCP.exe keeps Studio's file, with each channel's newest release. */
@@ -92,5 +92,46 @@ describe("the UE-MCP row: the release channel", () => {
     await screen.findByText("Could not check Stable: The channel could not be saved.");
     await waitFor(() => expect((screen.getByRole("radio", { name: "Stable" }) as HTMLInputElement).checked).toBe(true));
     expect(h.channel()).toBe("stable");
+  });
+});
+
+describe("the notification area and starting with Windows (#365)", () => {
+  function background(start: { tray: boolean; startup: boolean }, fail = false) {
+    let s = { ...start };
+    const setbackground = vi.fn(async (c: { tray?: boolean; startup?: boolean }) => {
+      if (fail) return { ok: false, ...s, error: "Windows did not save the setting." };
+      if (c.startup) s = { tray: true, startup: true };
+      else if (c.startup === false) s = { ...s, startup: false };
+      if (c.tray !== undefined) s = { tray: c.tray, startup: c.tray ? s.startup : false };
+      return { ok: true, ...s };
+    });
+    appSlot().ue = { app: { getbackground: vi.fn(async () => ({ ok: true, ...s })), setbackground } as unknown as Record<string, (arg?: unknown) => Promise<unknown>> };
+    return setbackground;
+  }
+
+  it("shows what the host has set, and starting with Windows turns the icon on", async () => {
+    const set = background({ tray: false, startup: false });
+    render(<BackgroundCard />);
+    const tray = (await screen.findByRole("checkbox", { name: /Keep UE-MCP Launcher in the notification area/ })) as HTMLInputElement;
+    const startup = screen.getByRole("checkbox", { name: /Start with Windows/ }) as HTMLInputElement;
+    expect([tray.checked, startup.checked]).toEqual([false, false]);
+    fireEvent.click(startup);
+    await waitFor(() => expect(startup.checked).toBe(true));
+    expect(set).toHaveBeenCalledWith({ startup: true });
+    expect(tray.checked).toBe(true);
+    fireEvent.click(tray);
+    await waitFor(() => expect(tray.checked).toBe(false));
+    expect(startup.checked).toBe(false);
+  });
+
+  it("says when Windows did not save it, and is left out on an older host", async () => {
+    background({ tray: true, startup: false }, true);
+    render(<BackgroundCard />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Start with Windows/ }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Windows did not save the setting.");
+    cleanup();
+    appSlot().ue = { app: {} };
+    const { container } = render(<BackgroundCard />);
+    expect(container.innerHTML).toBe("");
   });
 });

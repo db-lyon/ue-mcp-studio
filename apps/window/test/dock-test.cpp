@@ -15,6 +15,7 @@
 #include "../src/job.h"
 #include "../src/location.h"
 #include "../src/toast.h"
+#include "../src/tray.h"
 #include "../src/uemcpinstall.h"
 #include "../src/uemcpspec.h"
 #include "../src/update.h"
@@ -89,6 +90,32 @@ struct ZOrder {
 }  // namespace
 
 int main() {
+  test("the tray menu lists the projects with Studio, with whether each daemon runs (#365)", [] {
+    const std::string report =
+        R"({"version":1,"projects":[)"
+        R"({"key":"a","name":"Vale","uproject":"C:/P/Vale/Vale.uproject","extensions":{"studio":"0.1.45"},"plugins":[],"daemon":{"running":{"pid":1}}},)"
+        R"({"key":"b","name":"Bare","uproject":"C:/P/Bare/Bare.uproject","extensions":{},"plugins":[],"daemon":{"running":null}},)"
+        R"({"key":"c","name":"Plug & Play","uproject":"C:/P/C/C.uproject","extensions":{},"plugins":[{"name":"UE_MCP_Studio","version":"0.1.8"}],"daemon":{"running":null}},)"
+        R"({"name":"NoKey","uproject":"x"})"
+        R"(]})";
+    auto list = tray::projects(report);
+    CHECK(list.size() == 2);
+    CHECK(list.size() == 2 && list[0].key == "a" && list[0].running && list[0].uproject == "C:/P/Vale/Vale.uproject");
+    CHECK(list.size() == 2 && list[1].name == "Plug & Play" && !list[1].running);
+    auto live = tray::projects(report, [](const std::string& k) { return k == "c"; });
+    CHECK(live.size() == 2 && !live[0].running && live[1].running);
+    CHECK(tray::projects("not json").empty());
+    CHECK(tray::label(L"Plug & Play", true) == L"Open Studio: Plug && Play (running)");
+    CHECK(tray::label(L"Vale", false) == L"Open Studio: Vale");
+  });
+
+  test("the tray tooltip counts the daemons, and the Run value starts the app hidden (#365)", [] {
+    CHECK(tray::tooltip(0) == L"UE-MCP Launcher: no daemon running");
+    CHECK(tray::tooltip(1) == L"UE-MCP Launcher: 1 daemon running");
+    CHECK(tray::tooltip(3) == L"UE-MCP Launcher: 3 daemons running");
+    CHECK(tray::runCommand(L"C:\\Users\\d\\AppData\\Local\\Programs\\UE-MCP\\UE-MCP.exe") == L"\"C:\\Users\\d\\AppData\\Local\\Programs\\UE-MCP\\UE-MCP.exe\" --background");
+  });
+
   test("an empty block has no report", [] {
     Block b;
     dock::Report r;
