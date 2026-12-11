@@ -16,6 +16,7 @@ export type NotifyKind =
   | "subagent.finished"
   | "agent.notice"
   | "context.limit"
+  | "editor.crashed"
   | "project.offline"
   | "project.online";
 
@@ -32,6 +33,7 @@ export const NOTIFY_KINDS: ReadonlyArray<{ kind: NotifyKind; name: string; help:
   { kind: "subagent.finished", name: "Subagent finished", help: "A subagent ended its task.", on: false },
   { kind: "agent.notice", name: "Agent asks for you", help: "The agent wants your attention while it works, such as when a long build ends.", on: true },
   { kind: "context.limit", name: "Context near the limit", help: "A conversation is close to compaction, or a compaction failed.", on: false },
+  { kind: "editor.crashed", name: "Editor crashed", help: "Unreal closed unexpectedly.", on: true },
   { kind: "project.offline", name: "Project went offline", help: "The project stopped answering through remote control.", on: false },
   { kind: "project.online", name: "Project came back", help: "The project answers again after going offline.", on: false },
 ];
@@ -65,6 +67,12 @@ export interface Notice {
   target: NotifyTarget;
   /** Device classes the owner was using when it was sent, for "only when I'm away". */
   active?: NotifyDevice[];
+  /**
+   * Whether a Studio window had the project open when it was sent. That window
+   * shows the notice as a Windows notification itself, so the UE-MCP Launcher
+   * shows one only when this is false. Absent from an older agent.
+   */
+  windowOpen?: boolean;
   /**
    * A test from Settings > Notifications, whatever the events say: only the
    * device whose presence id this is shows it, or every device of this class
@@ -242,6 +250,7 @@ export function noticeOf(data: unknown): Notice | null {
     text: d.text,
     target,
     ...(Array.isArray(d.active) ? { active: d.active.filter((a): a is NotifyDevice => a === "desktop" || a === "browser" || a === "phone") } : {}),
+    ...(typeof d.windowOpen === "boolean" ? { windowOpen: d.windowOpen } : {}),
     ...(d.test && typeof d.test === "object" && typeof d.test.device === "string" ? { test: { device: d.test.device } } : {}),
   };
 }

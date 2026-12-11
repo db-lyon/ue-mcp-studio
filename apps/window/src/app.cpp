@@ -27,6 +27,9 @@
 #include <shobjidl.h>
 #include <winhttp.h>
 #include <wrl.h>
+#include <winrt/Windows.Data.Xml.Dom.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.UI.Notifications.h>
 
 #include <atomic>
 #include <map>
@@ -44,6 +47,8 @@
 #include "json.h"
 #include "uemcpinstall.h"
 #include "diag.h"
+#include "sse.h"
+#include "toast.h"
 #include "tray.h"
 #include "uemcpspec.h"
 #include "update.h"
@@ -80,6 +85,8 @@ constexpr ULONG_PTR kCopyArgs = 0x55454D43;  // "UEMC"
 /** The notification-area icon's messages (#365), and the timer that keeps its tooltip current. */
 constexpr UINT kTrayMsg = WM_APP + 3;
 constexpr UINT kTrayFailed = WM_APP + 4;
+/** A notice's Windows notification was clicked (#365): wParam its id, lParam 0 for the body, 1 Allow, 2 Deny. */
+constexpr UINT kNoticeClicked = WM_APP + 5;
 constexpr UINT kTrayId = 1;
 constexpr UINT_PTR kTrayTimer = 2;
 /** The app's own settings for this user: whether it stays in the notification area. */
@@ -1444,6 +1451,186 @@ void later(int id, F work) {
   }).detach();
 }
 
+// ---------------------------------------------------------------- notices (#365)
+//
+// The app follows the event stream of each project's daemon the page names, while it runs, and
+// hands every studio.notify notice to the page, which decides it with the
+// project's and this computer's notification settings (the same rules every
+// Studio client uses) and asks for a Windows notification here. A click on
+// one goes back to the page: Allow and Deny answer the approval, the body
+// opens the project's Studio on the session.
+
+/** Post `json` to the page, from any thread. */
+void postToPage(const std::string& json) {
+  auto* text = new std::wstring(widen(json));
+  if (!gMain || !PostMessageW(gMain, kReply, 0, reinterpret_cast<LPARAM>(text))) delete text;
+}
+
+/** One followed daemon: set `stop` to end it; `request` is the open stream, closed to cut a read short. */
+struct Follow {
+  std::shared_ptr<std::atomic<bool>> stop = std::make_shared<std::atomic<bool>>(false);
+  std::shared_ptr<std::atomic<HINTERNET>> request = std::make_shared<std::atomic<HINTERNET>>(nullptr);
+};
+std::map<std::string, Follow> gFollows;  // the window's thread only
+
+void closeStream(const std::shared_ptr<std::atomic<HINTERNET>>& slot) {
+  if (HINTERNET q = slot->exchange(nullptr)) WinHttpCloseHandle(q);
+}
+
+/** Read one daemon's stream until it ends, fails or is stopped, from event `since` on; returns the newest id seen. */
+long long readStream(const std::string& key, const Daemon& d, long long since, const Follow& f) {
+  HINTERNET s = WinHttpOpen(L"UE-MCP/" STUDIO_WINDOW_VERSION, WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+  if (!s) return since;
+  // A quiet daemon sends nothing for a while: the read times out after a minute and the stream is opened again from the same id.
+  WinHttpSetTimeouts(s, 5000, 5000, 5000, 60000);
+  HINTERNET c = WinHttpConnect(s, L"127.0.0.1", static_cast<INTERNET_PORT>(d.port), 0);
+  std::wstring path = L"/v1/events?since=" + std::to_wstring(since);
+  HINTERNET q = c ? WinHttpOpenRequest(c, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, 0) : nullptr;
+  sse::Parser parser([&](const sse::Event& e) {
+    if (e.type != "studio.notify") return;
+    json::Value data;
+    if (!json::parse(e.data, data) || !data.isObject()) return;
+    std::string body;
+    json::write(data, body, 0, false);
+    postToPage("{\"appNotice\":{\"key\":" + json::quote(key) + ",\"data\":" + body + "}}");
+  });
+  long long last = since;
+  if (q) {
+    f.request->store(q);
+    std::wstring headers = L"Authorization: Bearer " + widen(d.token) + L"\r\nAccept: text/event-stream\r\n";
+    if (!f.stop->load() && WinHttpSendRequest(q, headers.c_str(), (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(q, nullptr)) {
+      DWORD status = 0, size = sizeof status;
+      WinHttpQueryHeaders(q, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &size, WINHTTP_NO_HEADER_INDEX);
+      char buf[4096];
+      while (status == 200 && !f.stop->load()) {
+        // Waits for what has arrived, then reads only that, so an event is handed on when it comes rather than when a buffer fills.
+        DWORD avail = 0, got = 0;
+        if (!WinHttpQueryDataAvailable(q, &avail) || !avail) break;
+        if (!WinHttpReadData(q, buf, avail < sizeof buf ? avail : static_cast<DWORD>(sizeof buf), &got) || !got) break;
+        parser.feed(buf, got);
+        if (parser.lastId() > last) last = parser.lastId();
+      }
+    }
+    closeStream(f.request);
+  }
+  if (c) WinHttpCloseHandle(c);
+  WinHttpCloseHandle(s);
+  return last;
+}
+
+/** Follow a daemon until stopped, opening its stream again whenever it ends; a daemon that restarted numbers from 0 again. */
+void followDaemon(const std::string& key, Follow f) {
+  std::thread([key, f] {
+    long long since = 0;
+    int lastPort = 0;
+    while (!f.stop->load()) {
+      Daemon d;
+      if (readDaemon(key, d)) {
+        if (d.port != lastPort) since = 0;
+        lastPort = d.port;
+        since = readStream(key, d, since, f);
+      }
+      for (int i = 0; i < 20 && !f.stop->load(); i++) Sleep(100);
+    }
+  }).detach();
+}
+
+/** Follow exactly these projects' daemons, each while it runs: the page names its projects with Studio each time its list changes. */
+void setFollowed(const json::Value& keys) {
+  std::map<std::string, bool> wanted;
+  if (keys.isArray())
+    for (const json::Value& k : *keys.a)
+      if (k.isString() && job::validKey(k.s)) wanted[k.s] = true;
+  for (auto it = gFollows.begin(); it != gFollows.end();) {
+    if (wanted.count(it->first)) {
+      ++it;
+      continue;
+    }
+    it->second.stop->store(true);
+    closeStream(it->second.request);
+    it = gFollows.erase(it);
+  }
+  for (const auto& [key, yes] : wanted) {
+    if (!yes || gFollows.count(key)) continue;
+    Follow f;
+    gFollows[key] = f;
+    followDaemon(key, f);
+  }
+}
+
+namespace wn = winrt::Windows::UI::Notifications;
+
+wn::ToastNotifier gNotifier{nullptr};
+/** The notifications shown, by id, kept so a click still arrives, with the project and what each is about. */
+struct ShownNotice {
+  wn::ToastNotification toast{nullptr};
+  std::string key;
+  std::string target;
+};
+std::map<UINT, ShownNotice> gShown;
+UINT gShownNext = 1;
+toast::Shown gShownIds;
+
+/**
+ * Show a notice as a Windows notification under the app's id, which its
+ * Start menu shortcut carries. Answers the page's notify call: toast::answer.
+ */
+std::string showNotice(const json::Value& in) {
+  if (gMode != Mode::App) return toast::answer(false, "toast", {}, 0, "only the installed app shows notifications");
+  std::string key = str(in, "key");
+  if (!job::validKey(key)) return toast::answer(false, "toast", {}, 0, "no project");
+  if (!gShownIds.first(str(in, "id"))) return toast::answer(true, "toast", {}, 0, {}, true);
+  std::vector<toast::Action> actions;
+  if (const json::Value* a = in.get("actions"); a && a->isArray())
+    for (const json::Value& x : *a->a) actions.push_back({widen(str(x, "id")), widen(str(x, "label"))});
+  std::string target = "{}";
+  if (const json::Value* t = in.get("target"); t && t->isObject()) {
+    target.clear();
+    json::write(*t, target, 0, false);
+  }
+  try {
+    if (!gNotifier) gNotifier = wn::ToastNotificationManager::CreateToastNotifier(kAumid);
+    std::string setting;
+    try {
+      int st = static_cast<int>(gNotifier.Setting());
+      setting = toast::settingName(st);
+      if (st != 0) return toast::answer(false, "toast", setting);
+    } catch (const winrt::hresult_error&) {
+      // Windows has not shown one under this id yet: the first introduces it.
+    }
+    winrt::Windows::Data::Xml::Dom::XmlDocument doc;
+    doc.LoadXml(toast::xml(widen(str(in, "title")), widen(str(in, "text")), actions));
+    wn::ToastNotification t(doc);
+    UINT id = gShownNext++;
+    t.Tag(std::to_wstring(id));
+    t.Group(toast::group(widen(str(in, "group"))));
+    HWND main = gMain;
+    // lParam: 0 for a click on the body, 1 for Allow, 2 for Deny.
+    t.Activated([main, id](const wn::ToastNotification&, const winrt::Windows::Foundation::IInspectable& args) {
+      LPARAM which = 0;
+      if (auto a = args.try_as<wn::ToastActivatedEventArgs>()) {
+        const std::wstring action = toast::actionOf(std::wstring(a.Arguments()));
+        which = action == L"allow" ? 1 : action == L"deny" ? 2 : 0;
+      }
+      PostMessageW(main, kNoticeClicked, id, which);
+    });
+    gNotifier.Show(t);
+    gShown[id] = ShownNotice{t, key, target};
+    while (gShown.size() > 20) gShown.erase(gShown.begin());
+    return toast::answer(true, "toast", setting);
+  } catch (const winrt::hresult_error& e) {
+    return toast::answer(false, "toast", {}, e.code().value, narrow(std::wstring(e.message())));
+  }
+}
+
+/** A notification was clicked: the page answers the approval or opens the project's Studio. */
+void noticeClicked(UINT id, LPARAM which) {
+  auto it = gShown.find(id);
+  if (it == gShown.end()) return;
+  const char* action = which == 1 ? "allow" : which == 2 ? "deny" : "";
+  postToPage("{\"appNoticeClick\":{\"key\":" + json::quote(it->second.key) + ",\"target\":" + it->second.target + ",\"action\":" + json::quote(action) + "}}");
+}
+
 std::string pickProject() {
   ComPtr<IFileOpenDialog> dlg;
   if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) return {};
@@ -1753,6 +1940,11 @@ std::string dispatch(int id, const std::string& method, const std::string& arg) 
     return readFile(reportCache(), cached) && json::parse(cached, c) ? json::quote(cached) : "null";
   }
   if (method == "job") return jobState(atoi(arg.c_str()));
+  if (method == "notices") {
+    if (const json::Value* keys = in.get("keys")) setFollowed(*keys);
+    return "true";
+  }
+  if (method == "notify") return showNotice(in);
   if (method == "daemon") {
     std::string m = str(in, "method"), path = str(in, "path"), body = str(in, "body");
     later(id, [key, m, path, body] { return callDaemon(key, m, path, body); });
@@ -2074,6 +2266,15 @@ const wchar_t* kShim = LR"JS((function () {
       window.dispatchEvent(new CustomEvent("ue-app", { detail: d.appEvent }));
       return;
     }
+    // A project's notice from its daemon's stream, and a click on one's notification (#365).
+    if (d && typeof d === "object" && d.appNotice) {
+      window.dispatchEvent(new CustomEvent("ue-app-notice", { detail: d.appNotice }));
+      return;
+    }
+    if (d && typeof d === "object" && d.appNoticeClick) {
+      window.dispatchEvent(new CustomEvent("ue-app-notice-click", { detail: d.appNoticeClick }));
+      return;
+    }
     if (d && typeof d === "object" && typeof d.appReply === "number" && waiting[d.appReply]) {
       var done = waiting[d.appReply];
       delete waiting[d.appReply];
@@ -2082,7 +2283,7 @@ const wchar_t* kShim = LR"JS((function () {
   });
   var names = ["getstate", "refreshnode", "report", "updateuemcp", "cachedreport", "job", "daemon", "live", "install", "startdaemon", "stopdaemon", "updatebridge",
     "installnode", "openstudio", "launcheditor", "status", "rebuild", "denyconsent", "addproject", "removeproject", "readlog", "openlog", "openfolder", "openurl",
-    "ides", "openide", "projectfiles", "reveal", "getbackground", "setbackground", "lastcrash", "diagnostics",
+    "ides", "openide", "projectfiles", "reveal", "getbackground", "setbackground", "lastcrash", "diagnostics", "notices", "notify",
     "getchannel", "setchannel", "appupdate", "newest", "setup", "launch", "close"];
   var app = {};
   names.forEach(function (name) {
@@ -2341,6 +2542,9 @@ LRESULT CALLBACK mainProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
           trayMenu();
           return 0;
       }
+      return 0;
+    case kNoticeClicked:
+      noticeClicked(static_cast<UINT>(wp), lp);
       return 0;
     case kTrayFailed: {
       std::unique_ptr<std::wstring> text(reinterpret_cast<std::wstring*>(lp));

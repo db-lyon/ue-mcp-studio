@@ -8,6 +8,7 @@ import { SettingsView } from "./Settings";
 import { SetupView } from "./Setup";
 import { NodeCard } from "./NodeCard";
 import { Busy } from "./BusyLabel";
+import { useAppNotices } from "./notices";
 
 export type Screen = "projects" | "settings";
 
@@ -221,6 +222,7 @@ function useMachine(): Machine {
 /** The UE-MCP app: its setup when not installed, else the projects on this computer and a small Settings screen. */
 export function App({ initial = "projects" }: { initial?: Screen } = {}) {
   const m = useMachine();
+  useAppNotices(m);
   const [screen, setScreen] = useState<Screen>(initial);
   const [selected, setSelected] = useState<string | null>(null);
   if (!m.state) return <div className="app-shell app-loading" aria-busy="true" />;

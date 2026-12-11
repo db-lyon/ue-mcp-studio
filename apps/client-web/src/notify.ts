@@ -453,7 +453,9 @@ export function usePresence(): void {
       last = use.active;
       lastViewing = viewing;
       sentAt = Date.now();
-      api.notifyPresence({ id: presenceId, device: deviceKind(), ...use, ...(viewing ? { viewing } : {}) }).catch(() => undefined);
+      // toasts: this page is in Studio's window, which shows the project's notices itself, so the UE-MCP Launcher leaves them alone (#365).
+      const toasts = !!window.ue?.studioWindow && !!native().notify;
+      api.notifyPresence({ id: presenceId, device: deviceKind(), ...use, ...(viewing ? { viewing } : {}), ...(toasts ? { toasts } : {}) }).catch(() => undefined);
     };
     const change = () => void report();
     void report(true);

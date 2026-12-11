@@ -114,16 +114,28 @@ inline bool remoteIdPath(const std::string& path, const std::string& prefix) {
  * control's machine-wide parts (#366): its status, the paired devices and
  * revoking one, a pairing code, and allowing or denying a device that
  * scanned it. The PIN lock and turning remote control on stay in Studio.
+ * For the project's notices (#365): its notification settings and this
+ * computer's, reporting what was done with a notice, and Allow or Deny on
+ * an approval's notification.
  */
+inline bool approvalPath(const std::string& path) {
+  const std::string prefix = "/v1/ext/studio/sessions/", middle = "/approvals/";
+  if (path.size() <= prefix.size() || path.compare(0, prefix.size(), prefix) != 0) return false;
+  size_t at = path.find(middle, prefix.size());
+  return at != std::string::npos && validRemoteId(path.substr(prefix.size(), at - prefix.size())) && validRemoteId(path.substr(at + middle.size()));
+}
+
 inline bool allowed(const std::string& method, const std::string& path) {
   if (method == "GET") {
     return path == "/v1/health" || path == "/v1/update" || path == "/v1/update?channel=latest" || path == "/v1/update?channel=beta" ||
            path == "/v1/ext/studio/updates" || path == "/v1/ext/studio/remote/available" || path == "/v1/ext/studio/remote/status" ||
-           path == "/v1/ext/studio/remote/browsers" || path == "/v1/ext/studio/remote/approvals";
+           path == "/v1/ext/studio/remote/browsers" || path == "/v1/ext/studio/remote/approvals" ||
+           path == "/v1/ext/studio/notifications" || path == "/v1/ext/studio/notifications/desktop";
   }
   if (method == "DELETE") return remoteIdPath(path, "/v1/ext/studio/remote/browsers/");
   if (method == "POST") {
     if (path == "/v1/ext/studio/window" || path == "/v1/editor/start" || path == "/v1/editor/rebuild" || path == "/v1/ext/studio/remote/pair") return true;
+    if (path == "/v1/ext/studio/notifications/delivery" || approvalPath(path)) return true;
     if (remoteIdPath(path, "/v1/ext/studio/remote/approvals/")) return true;
     const std::string prefix = "/v1/disruptions/", suffix = "/deny";
     if (path.size() > prefix.size() + suffix.size() && path.compare(0, prefix.size(), prefix) == 0 &&

@@ -168,6 +168,8 @@ const appCl = [
   `"${path.join(sdk, "build", "native", "x64", "WebView2LoaderStatic.lib")}"`,
   "user32.lib", "gdi32.lib", "ole32.lib", "shell32.lib", "advapi32.lib", "dwmapi.lib", "shlwapi.lib", "version.lib",
   "winhttp.lib", "bcrypt.lib", "uuid.lib", "propsys.lib", "comdlg32.lib",
+  // Windows notifications for the projects' notices (#365).
+  "windowsapp.lib",
 ].join(" ");
 const a = spawnSync(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `""${vcvars()}" >nul 2>&1 && ${appCl}"`], { stdio: "inherit", windowsVerbatimArguments: true });
 if (a.status !== 0) throw new Error(`building UE-MCP.exe failed (${a.status})`);
