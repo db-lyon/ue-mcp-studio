@@ -103,7 +103,7 @@ function HiddenProjects({ m }: { m: Machine }) {
 }
 
 function ProjectRow({ p, all, m, work, busy, onOpen }: { p: MachineProject; all: MachineProject[]; m: Machine; work: Work | null; busy: boolean; onOpen: () => void }) {
-  const mine = (work?.kind === "install" || work?.kind === "update") && !!work.job?.running;
+  const mine = (work?.kind === "install" || work?.kind === "update" || work?.kind === "bridge") && !!work.job?.running;
   const a = actionsOf(p, mine && work?.kind === "install", busy && !mine, m.newest?.pluginEngines);
   const act = projectActions(p, m, work);
   const u = updatesOf(p, m.newest);

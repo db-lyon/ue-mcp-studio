@@ -208,7 +208,7 @@ export const APP_SCENARIOS: Record<string, AppScenario> = {
     live: [twinA.key],
   },
   "app-project-detail": {
-    title: "A project's detail: versions against Beta's newest, what Update installs through Studio, the running daemon with what is connected and its log, and the editor.",
+    title: "A project's detail: versions against Beta's newest, what Update installs through Studio, the bridge installed as Binary with Source and Both offered, the running daemon with what is connected and its log, and the editor.",
     report: report([vale, harbor, arena], [daemon(vale), daemon(harbor)]),
     live: [vale.key, harbor.key],
     newest: NEWER,
@@ -219,7 +219,7 @@ export const APP_SCENARIOS: Record<string, AppScenario> = {
     clicks: [".app-row:nth-child(2) .app-row-open"],
   },
   "app-project-detail-bridge": {
-    title: "A project without Studio: its bridge update runs by ue-mcp update, with the daemon stopped and no log yet.",
+    title: "A UE 5.6 project without Studio: its bridge update runs by ue-mcp update, its bridge install offers Source alone, and the daemon is stopped with no log yet.",
     report: report([bridgeOnly, vale], [daemon(vale)]),
     live: [vale.key],
     newest: NEWER,

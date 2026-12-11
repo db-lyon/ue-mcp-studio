@@ -1506,10 +1506,26 @@ std::string dispatch(int id, const std::string& method, const std::string& arg) 
     return answer(out);
   }
   std::wstring npx = npxCmd();
+  // The bridge's install mode, as ue-mcp's init --install names it; empty when none or not one.
+  auto bridgeMode = [&](const char* field) -> std::wstring {
+    std::string m = str(in, field);
+    return m == "binary" || m == "source" || m == "both" ? widen(m) : std::wstring();
+  };
+  if (method == "bridgemode") {
+    std::wstring mode = bridgeMode("mode");
+    if (npx.empty()) return okError("Node.js was not found.");
+    if (!safeUproject(uproject) || mode.empty()) return okError("The switch could not be started.");
+    std::wstring args = L"init --yes --json --install=" + mode + L" --project=\"" + uproject + L"\"";
+    later(id, [npx, args, uproject] { return jobAnswer(startJob(ueMcpLine(npx, projectSpec(uproject), args)), "The switch did not start."); });
+    return {};
+  }
   if (method == "install" || method == "startdaemon" || method == "stopdaemon") {
     if (npx.empty()) return okError("Node.js was not found.");
     if (!safeUproject(uproject)) return okError("The project file could not be used.");
-    std::wstring args = method == "install" ? L"install studio \"" + uproject + L"\"" : method == "startdaemon" ? L"daemon start \"" + uproject + L"\"" : L"daemon stop \"" + uproject + L"\"";
+    // The page names a mode only when it differs from what ue-mcp would do anyway, since an older ue-mcp has no --bridge.
+    std::wstring bridge = bridgeMode("bridge");
+    std::wstring install = L"install studio \"" + uproject + L"\"" + (bridge.empty() ? L"" : L" --bridge=" + bridge);
+    std::wstring args = method == "install" ? install : method == "startdaemon" ? L"daemon start \"" + uproject + L"\"" : L"daemon stop \"" + uproject + L"\"";
     // Installed once rather than run through npx, which would spend about 20 seconds resolving the package before the command starts.
     later(id, [npx, args, uproject] { return jobAnswer(startJob(ueMcpLine(npx, projectSpec(uproject), args)), "The command did not start."); });
     return {};

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Machine } from "./App";
 import { host } from "./native";
-import { actionsOf, channelLabel, engineBlocked, listReadAt, nameHint, running, updateHow, updatesOf, uptime, type MachineProject } from "./model";
+import { BRIDGE_MODE_NAME, FIRST_BINARY_ENGINE, actionsOf, bridgeModeLine, bridgeModeOf, bridgeModes, channelLabel, defaultBridgeMode, engineBlocked, listReadAt, nameHint, running, updateHow, updatesOf, uptime, type BridgeMode, type MachineProject } from "./model";
 import { connectedTo, installing, projectActions, useWorks } from "./actions";
 import { useBusy } from "./busy";
 import { Busy } from "./BusyLabel";
@@ -13,8 +13,12 @@ export function ProjectDetail({ p, m, onBack }: { p: MachineProject; m: Machine;
   const works = useWorks();
   const work = works[p.key] ?? null;
   const busy = installing(works);
-  const mine = (work?.kind === "install" || work?.kind === "update") && !!work.job?.running;
+  const mine = (work?.kind === "install" || work?.kind === "update" || work?.kind === "bridge") && !!work.job?.running;
   const a = actionsOf(p, mine && work?.kind === "install", busy && !mine, m.newest?.pluginEngines);
+  // The bridge's install mode: what Add Studio sets up, or what Switch reinstalls it as.
+  const [bridge, setBridge] = useState<BridgeMode>(() => defaultBridgeMode(p));
+  const installedMode = bridgeModeOf(p);
+  useEffect(() => setBridge(defaultBridgeMode(p)), [p.key, installedMode, p.engine.version]);
   const engine = engineBlocked(p, m.newest?.pluginEngines);
   const act = projectActions(p, m, work);
   const u = updatesOf(p, m.newest);
@@ -44,7 +48,7 @@ export function ProjectDetail({ p, m, onBack }: { p: MachineProject; m: Machine;
             <button className="primary" disabled={pending("studio")} onClick={() => void act.openStudio()}>{pending("studio") ? <Busy>Opening</Busy> : "Open Studio"}</button>
           )}
           {a.addStudio && (
-            <button className="primary" disabled={!!a.addBlocked} title={a.addBlocked ?? undefined} onClick={() => void act.addStudio()}>{pending("install") ? <Busy>Adding Studio</Busy> : "Add Studio"}</button>
+            <button className="primary" disabled={!!a.addBlocked} title={a.addBlocked ?? undefined} onClick={() => void act.addStudio(bridge)}>{pending("install") ? <Busy>Adding Studio</Busy> : "Add Studio"}</button>
           )}
           <button disabled={!m.verified || !!a.launchBlocked || pending("launch") || pending("rebuild")} title={!m.verified ? "Checking whether the editor is already open" : a.launchBlocked ?? undefined} onClick={() => void act.launch()}>{pending("launch") ? <Busy>Starting</Busy> : "Launch editor"}</button>
           <IdeButton p={p} act={act} work={work} />
@@ -53,7 +57,7 @@ export function ProjectDetail({ p, m, onBack }: { p: MachineProject; m: Machine;
       </header>
       {a.addStudio && !p.editor.running && !mine && !busy && engine && <p className="dim small">{engine}</p>}
       {p.ueMcp.setUp && <InstallProblem p={p} work={work} act={act} className="app-detail-work" />}
-      {work && work.kind !== "update" && <div className="app-detail-work"><WorkPanel p={p} work={work} act={act} /></div>}
+      {work && work.kind !== "update" && work.kind !== "bridge" && <div className="app-detail-work"><WorkPanel p={p} work={work} act={act} /></div>}
 
       <div className="app-card">
         <div className="app-card-head">
@@ -101,6 +105,8 @@ export function ProjectDetail({ p, m, onBack }: { p: MachineProject; m: Machine;
         {work?.kind === "update" && <WorkPanel p={p} work={work} act={act} />}
       </div>
 
+      <BridgeCard p={p} act={act} work={work} mode={bridge} onMode={setBridge} busy={busy && !mine} />
+
       {p.ueMcp.setUp && <DaemonCard p={p} m={m} act={act} work={work} />}
 
       <div className="app-card">
@@ -117,6 +123,55 @@ export function ProjectDetail({ p, m, onBack }: { p: MachineProject; m: Machine;
         <button className="ghost small" disabled={removing} onClick={() => void run(() => m.removeProject(p)).then((ok) => ok && onBack())}>{removing ? <Busy>Hiding</Busy> :"Hide this project"}</button>
       </div>
     </section>
+  );
+}
+
+/**
+ * How the bridge plugin is installed: the mode installed now, the modes this
+ * project's engine can have, and Switch to reinstall it in another. Before
+ * Studio is added, the mode picked here is the one Add Studio sets up.
+ */
+function BridgeCard({ p, act, work, mode, onMode, busy }: {
+  p: MachineProject;
+  act: ReturnType<typeof projectActions>;
+  work: ReturnType<typeof useWorks>[string] | null;
+  mode: BridgeMode;
+  onMode: (m: BridgeMode) => void;
+  /** Another project's install runs. */
+  busy: boolean;
+}) {
+  const modes = bridgeModes(p);
+  const now = bridgeModeOf(p);
+  const switching = work?.kind === "bridge" && !!work.job?.running;
+  const blocked = p.editor.running ? `Close ${p.name} in Unreal first: the bridge plugin cannot be replaced while the editor has it loaded.` : busy ? "Another install is running." : null;
+  return (
+    <div className="app-card">
+      <div className="app-card-head">
+        <h2>Bridge install</h2>
+        <span className="spacer" />
+        {now && <span className="dim small">Installed as {BRIDGE_MODE_NAME[now]}</span>}
+      </div>
+      <div className="app-modes" role="radiogroup" aria-label="Bridge install">
+        {modes.map((x) => (
+          <label key={x} className="app-mode small">
+            <input type="radio" name={`bridge-${p.key}`} checked={mode === x} disabled={switching} onChange={() => onMode(x)} />
+            <span><strong>{BRIDGE_MODE_NAME[x]}</strong> <span className="dim">{bridgeModeLine(x, p.engine.version)}</span></span>
+          </label>
+        ))}
+      </div>
+      {modes.length === 1 && (
+        <p className="dim small app-card-line">Prebuilt bridges start at UE {FIRST_BINARY_ENGINE}, so {p.engine.version ? `a UE ${p.engine.version} project` : "a project whose engine is not known"} installs the source.</p>
+      )}
+      {p.ueMcp.setUp && now !== mode && (
+        <div className="row">
+          <span className="spacer" />
+          <button disabled={!!blocked || switching} title={blocked ?? undefined} onClick={() => void act.switchBridge(mode)}>
+            {switching ? <Busy>Reinstalling</Busy> : `Switch to ${BRIDGE_MODE_NAME[mode]}`}
+          </button>
+        </div>
+      )}
+      {work?.kind === "bridge" && <WorkPanel p={p} work={work} act={act} />}
+    </div>
   );
 }
 

@@ -293,7 +293,8 @@ bool startSetupPlan() {
   if (p.empty()) return false;
   DeleteFileW(setupPlanPath().c_str());
   makeDirs(studioDir());
-  return spawnUeMcp(L"init --yes --json --dry-run --install=binary --project=\"" + p + L"\"", setupPlanPath());
+  // auto keeps the bridge the way it is installed (binary, source or both): the editor has it loaded, so this page never switches it.
+  return spawnUeMcp(L"init --yes --json --dry-run --install=auto --project=\"" + p + L"\"", setupPlanPath());
 }
 
 std::string getSetupPlan() {
@@ -329,7 +330,7 @@ bool runSetup(const std::string& optionsJson) {
   flags += flag("feedback", false) ? L" --feedback" : L" --no-feedback";
   flags += flag("skills", false) ? L" --skills" : L" --no-skills";
   std::wstring p = uproject();
-  return !p.empty() && spawnUeMcp(L"init --yes --json --install=binary" + flags + L" --project=\"" + p + L"\"");
+  return !p.empty() && spawnUeMcp(L"init --yes --json --install=auto" + flags + L" --project=\"" + p + L"\"");
 }
 
 std::wstring updateOutPath() { return join(studioDir(), L"ue-mcp-update.log"); }

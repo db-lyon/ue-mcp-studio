@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionsOf, appUpdateLine, channelLabel, engineBlocked, filterProjects, ideButton, ideOpens, installedKey, nameHint, parseReport, running, studioOf, updateHow, updatesOf, updateUeMcpCopy, uptime, versionsOf, withoutRemoved, type MachineProject } from "./model";
+import { actionsOf, appUpdateLine, bridgeModeOf, bridgeModes, defaultBridgeMode, channelLabel, engineBlocked, filterProjects, ideButton, ideOpens, installedKey, nameHint, parseReport, running, studioOf, updateHow, updatesOf, updateUeMcpCopy, uptime, versionsOf, withoutRemoved, type MachineProject } from "./model";
 
 const project = (o: Partial<MachineProject> = {}): MachineProject => ({
   name: "Vale",
@@ -15,6 +15,29 @@ const project = (o: Partial<MachineProject> = {}): MachineProject => ({
   plugins: [],
   daemon: { discovery: "d.json", log: "d.log", running: null },
   ...o,
+});
+
+describe("the bridge's install mode", () => {
+  it("offers binary, source and both from UE 5.7, and source alone before it or when the engine is unknown", () => {
+    expect(bridgeModes(project())).toEqual(["binary", "source", "both"]);
+    expect(bridgeModes(project({ engine: { association: "5.7", version: "5.7" } }))).toEqual(["binary", "source", "both"]);
+    expect(bridgeModes(project({ engine: { association: "5.10", version: "5.10" } }))).toEqual(["binary", "source", "both"]);
+    expect(bridgeModes(project({ engine: { association: "5.5", version: "5.5" } }))).toEqual(["source"]);
+    expect(bridgeModes(project({ engine: { association: null, version: null } }))).toEqual(["source"]);
+  });
+
+  it("reads the mode ue-mcp reports, falling back to the kind an older ue-mcp reports", () => {
+    expect(bridgeModeOf(project())).toBe("binary");
+    expect(bridgeModeOf(project({ ueMcp: { setUp: true, bridge: { version: "1", kind: "binary", mode: "both" }, config: true } }))).toBe("both");
+    expect(bridgeModeOf(project({ ueMcp: { setUp: false, bridge: null, config: false } }))).toBeNull();
+  });
+
+  it("defaults to the installed mode, else the first the engine has", () => {
+    expect(defaultBridgeMode(project({ ueMcp: { setUp: true, bridge: { version: "1", kind: "source" }, config: true } }))).toBe("source");
+    expect(defaultBridgeMode(project({ ueMcp: { setUp: false, bridge: null, config: false } }))).toBe("binary");
+    // A binary install on an engine with no published binaries is not offered back.
+    expect(defaultBridgeMode(project({ engine: { association: "5.5", version: "5.5" } }))).toBe("source");
+  });
 });
 
 describe("the UE-MCP app's model", () => {

@@ -153,7 +153,10 @@ export interface AppHost {
   job(id: number): Promise<JobState>;
   daemon(arg: { key: string; method: "GET" | "POST"; path: string; body?: string }): Promise<DaemonAnswer>;
   live(arg: { keys: string[] }): Promise<Record<string, Live>>;
-  install(arg: { uproject: string }): Promise<Done>;
+  /** `bridge`: the install mode when Add Studio sets the project up, or switches it to; an older host ignores it. */
+  install(arg: { uproject: string; bridge?: "binary" | "source" | "both" }): Promise<Done>;
+  /** Reinstall the bridge in another mode (`ue-mcp init --yes --install=<mode>`). Older hosts lack it. */
+  bridgemode?(arg: { uproject: string; mode: "binary" | "source" | "both" }): Promise<Done>;
   startdaemon(arg: { uproject: string }): Promise<Done>;
   stopdaemon(arg: { uproject: string }): Promise<Done>;
   updatebridge(arg: { uproject: string; version: string }): Promise<Done>;
