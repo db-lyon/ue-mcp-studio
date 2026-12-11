@@ -43,6 +43,7 @@ import {
   isThinkingOpen,
   setThinkingOpen,
   watchThinking,
+  provisionalMarkdown,
   type AgentState,
   type Call,
   type LiveParts,
@@ -379,7 +380,8 @@ function StreamPiece({ text, first, last }: { text: string; first: boolean; last
   const t = useTheme();
   return (
     <View testID="stream-piece" style={{ alignSelf: "flex-start", maxWidth: "100%", paddingTop: first ? 10 : 0, paddingBottom: last ? 10 : 0, paddingRight: 13, paddingLeft: 2 }}>
-      <Text style={baseFont(t)}>{text}</Text>
+      {/* The finished reply's renderer, with what is still open closed provisionally (#177). */}
+      <ReplyMarkdown text={provisionalMarkdown(text)} />
     </View>
   );
 }
