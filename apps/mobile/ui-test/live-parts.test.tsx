@@ -18,6 +18,14 @@ const transcript: TranscriptEntry[] = [
 const props = { transcript, status: "running" as const, streaming: "", waitingCause: null, error: null, onOpen: vi.fn(), hidden: false };
 
 describe("the live parts of a running turn on a phone", () => {
+  it("renders the streaming reply as markdown, with no raw marker while a span is still open (#177)", () => {
+    renderInProject(<MainTranscript {...props} streaming={"Done. **BP_Hero** dashes on `IA_Dash`, **M_Shrine_Emi"} />);
+    const piece = screen.getByTestId("stream-piece");
+    expect(piece.textContent).toContain("BP_Hero");
+    expect(piece.textContent).toContain("M_Shrine_Emi");
+    expect(piece.textContent).not.toMatch(/[*`]/);
+  });
+
   it("shows the running call's output so far and the thinking, which folds", () => {
     renderInProject(<MainTranscript {...props} live={{ thinking: "The build log will say which module failed.", thinkingSince: Date.now(), output: { callId: "c1", text: "Compiling Module.Core\nLinking" } }} />);
     expect(screen.getByText("OUTPUT SO FAR")).toBeTruthy();

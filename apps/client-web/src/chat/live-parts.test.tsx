@@ -19,6 +19,13 @@ const transcript: TranscriptEntry[] = [
 const props = { transcript, status: "running" as const, streaming: "", waitingCause: null, error: null, onOpen: vi.fn(), hidden: false };
 
 describe("the live parts of a running turn", () => {
+  it("renders the streaming reply as markdown, with no raw marker while a span is still open (#177)", () => {
+    const { container } = render(<MainTranscript {...props} streaming={"Done. **BP_Hero** dashes on `IA_Dash`, **M_Shrine_Emi"} />);
+    const reply = container.querySelector(".msg.assistant")!;
+    expect(reply.textContent).not.toMatch(/[*`]/);
+    expect([...reply.querySelectorAll("strong")].map((s) => s.textContent)).toEqual(["BP_Hero", "M_Shrine_Emi"]);
+  });
+
   it("shows the running call's output so far and the thinking, under their labels", () => {
     render(<MainTranscript {...props} live={{ thinking: "The build log will say which module failed.", thinkingSince: Date.now(), output: { callId: "c1", text: "Compiling Module.Core\nLinking" } }} />);
     expect(screen.getByRole("log", { name: "Output so far" }).textContent).toContain("Compiling Module.Core");

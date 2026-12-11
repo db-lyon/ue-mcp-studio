@@ -11,7 +11,7 @@ import { FlowCard } from "./FlowCommand";
 import { CompactionMarker } from "./Compaction";
 import { SessionIdContext, attachmentUrl, formatBytes, isImage } from "./attachments";
 import { isVideo, type VideoLimits } from "@ue-mcp-studio/shared";
-import { TURN_RETRY_LABEL, VIDEO_COMPRESSING_LABEL, VIDEO_COMPRESS_LABEL, VIDEO_LIMITS_UNKNOWN, VIDEO_OPENED_ON_COMPUTER, VIDEO_OPEN_ON_COMPUTER_LABEL, VIDEO_RECHECK_LABEL, forgetVideoLimits, videoLimitsOnce, videoTile } from "@ue-mcp-studio/client-core";
+import { TURN_RETRY_LABEL, VIDEO_COMPRESSING_LABEL, VIDEO_COMPRESS_LABEL, VIDEO_LIMITS_UNKNOWN, VIDEO_OPENED_ON_COMPUTER, VIDEO_OPEN_ON_COMPUTER_LABEL, VIDEO_RECHECK_LABEL, forgetVideoLimits, provisionalMarkdown, videoLimitsOnce, videoTile } from "@ue-mcp-studio/client-core";
 import { onRemotePage } from "../connection";
 import {
   OUTCOME_LABEL,
@@ -357,7 +357,8 @@ export const MainTranscript = memo(function MainTranscript({ transcript, status,
           </div>
         )}
         {live.thinking && <ThinkingBlock id={thinkingKey(sessionId, transcript.length)} text={live.thinking} since={live.thinkingSince} />}
-        {streaming && <div className="msg assistant">{streaming}</div>}
+        {/* The finished reply's renderer, with what is still open closed provisionally (#177). */}
+        {streaming && <div className="msg assistant md"><ReplyMarkdown text={provisionalMarkdown(streaming)} /></div>}
         {asked > 0 && <div className="banner warn" role="status">Waiting on you: {asked === 1 ? "a call needs" : `${asked} calls need`} your approval below.</div>}
         {waiting && <div className="banner warn">Waiting for editor: {waitingCause ?? "not connected"}. The turn continues when it is back.</div>}
         {status === "error" && error && <TurnFailed error={error} />}
