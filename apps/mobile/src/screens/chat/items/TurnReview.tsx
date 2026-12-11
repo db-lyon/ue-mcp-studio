@@ -85,14 +85,17 @@ const folders = (path: string): string => path.split("/").join("/​");
  * disabled one is drawn as a disabled button at 40%. The checkpoint timeline's
  * Restore, Cancel and Undo take the same size, so its rows stay tight.
  */
-function SmallButton({ title, onPress, disabled, kind, fontSize }: { title: string; onPress: () => void; disabled?: boolean; kind?: "danger" | "primary" | "ghost"; fontSize?: number }) {
+function SmallButton({ title, onPress, disabled, kind, fontSize }: { title: string; onPress: () => void; disabled?: boolean; kind?: "danger" | "primary" | "ghost" | "keep" | "revert"; fontSize?: number }) {
   const t = useTheme();
   const danger = kind === "danger";
   const primary = kind === "primary";
   const ghost = kind === "ghost";
-  const line = ghost ? "transparent" : disabled ? t.c.disabledLine : danger ? t.c.bad : primary ? t.c.accent : t.c.lineStrong;
-  const color = disabled ? t.c.dim : danger ? t.c.bad : primary ? t.c.onAccent : ghost ? t.c.muted : t.c.text;
-  const bg = ghost ? "transparent" : primary ? t.c.accent : t.c.panel2;
+  // Keep in the green of Kept and Revert in the red of a loss, each on its own wash (`.review-keep`, `.review-revert`).
+  const keep = kind === "keep";
+  const revert = kind === "revert";
+  const line = ghost ? "transparent" : keep ? t.c.ok : revert ? t.c.bad : disabled ? t.c.disabledLine : danger ? t.c.bad : primary ? t.c.accent : t.c.lineStrong;
+  const color = keep ? t.c.ok : revert ? t.c.bad : disabled ? t.c.dim : danger ? t.c.bad : primary ? t.c.onAccent : ghost ? t.c.muted : t.c.text;
+  const bg = ghost ? "transparent" : keep ? t.c.okWash : revert ? t.c.badWash : primary ? t.c.accent : t.c.panel2;
   return (
     <Pressable
       accessibilityRole="button"
@@ -367,8 +370,8 @@ function Item({ it, open, busy, acting, failed, opened, confirming, onToggle, on
           ) : (
             <>
               {reviewOpenTarget(it, true) ? <SmallButton title="Open" onPress={onOpen} /> : null}
-              {it.state === "pending" ? <SmallButton title="Keep" disabled={busy} onPress={onKeep} /> : null}
-              {!it.conflict ? <SmallButton title="Revert" disabled={busy} onPress={() => onRevert()} /> : null}
+              {it.state === "pending" ? <SmallButton title="Keep" kind="keep" disabled={busy} onPress={onKeep} /> : null}
+              {!it.conflict ? <SmallButton title="Revert" kind="revert" disabled={busy} onPress={() => onRevert()} /> : null}
             </>
           )}
         </View>
