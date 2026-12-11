@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
-import { ASK_USER_CHOICE, ASK_USER_OTHER, askUserForm, guardOverrideOf, guardTitle, type FormField, type GuardFacts, type GuardOverride, type PendingForm } from "@ue-mcp-studio/shared";
-import { formContent, formInitial } from "@ue-mcp-studio/client-core";
+import { askAnswersOnPress, askContent, askOwn, askToggle, askUserForm, guardOverrideOf, guardTitle, type AskCard as AskCardSpec, type AskDraft, type FormField, type GuardFacts, type GuardOverride, type PendingForm } from "@ue-mcp-studio/shared";
+import { ASK_COPY, askHeading, askOwnLabel, askSendLabel, formContent, formInitial } from "@ue-mcp-studio/client-core";
 import { Banner, bannerText, baseFont, Card, Check, ContentButton, font, fontName, Input, lineBox, SelectArrow, Sheet, useTheme } from "../../../ui";
 import { useProjectNav } from "../../../nav";
 import { haptic } from "../../../native/haptics";
@@ -29,8 +29,8 @@ export function FormCards({ forms }: { forms: PendingForm[] }) {
   return (
     <CardsRegion label="Waiting for your answer" testID="forms">
       {forms.map((f) => {
-        const ask = askUserForm(f);
-        if (ask) return <AskCard key={f.id} form={f} ask={ask} />;
+        const card = askUserForm(f);
+        if (card) return <AskCard key={f.id} form={f} card={card} />;
         const guard = guardOverrideOf(f);
         return guard ? <GuardOverrideCard key={f.id} form={f} guard={guard} /> : <FormCard key={f.id} form={f} />;
       })}
@@ -238,17 +238,29 @@ export function FormCard({ form }: { form: PendingForm }) {
 }
 
 /**
- * The agent's ask_user question, as the web's AskCard: each option a button
- * that answers at once, a line for an answer of the user's own when the
- * question allows one, and Decline.
+ * The agent's ask_user card, as the web's AskCard: each question with its
+ * options (a description and the agent's recommendation where given), single
+ * or multiple choice, a line for an answer of the user's own where allowed,
+ * and Send, which may leave questions open for later. A lone single-choice
+ * question answers on the press. A card the agent did not wait on says so and
+ * offers Dismiss.
  */
-export function AskCard({ form, ask }: { form: PendingForm; ask: NonNullable<ReturnType<typeof askUserForm>> }) {
+export function AskCard({ form, card }: { form: PendingForm; card: AskCardSpec }) {
   const t = useTheme();
   const { api } = useProjectNav();
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [own, setOwn] = useState("");
+  const [draft, setDraft] = useState<AskDraft>({});
+  // A later card keeps its open questions after a partial answer: a fresh draft for what is left.
+  const ids = card.questions.map((q) => q.id).join(",");
+  useEffect(() => {
+    setSent(false);
+    setDraft({});
+  }, [ids]);
   const lh = Math.round((t.base.lineHeight / t.base.size) * 100) / 100;
+  const once = askAnswersOnPress(card);
+  const { content, answered } = askContent(card, draft);
+  const total = card.questions.length;
   const send = (answer: Parameters<typeof api.answerForm>[1]) => {
     haptic.success();
     setSent(true);
@@ -258,51 +270,64 @@ export function AskCard({ form, ask }: { form: PendingForm; ask: NonNullable<Ret
       setError(e.message);
     });
   };
-  const sendOwn = () => {
-    if (!sent && own.trim()) send({ action: "accept", content: { [ASK_USER_OTHER]: own.trim() } });
+  const submit = () => {
+    if (!sent && answered > 0) send({ action: "accept", content });
   };
+  const lone = total === 1 && !card.title;
+  const help = { ...font(t, "sans", 400, 12, 1.45), color: t.c.muted };
   return (
     <Card style={t.shadow ? { boxShadow: "0 20px 40px -24px rgba(0, 0, 0, 0.6)", ...(t.editor ? { borderColor: "transparent" } : null) } : t.editor ? { borderColor: "transparent" } : undefined}>
       <View accessibilityLabel="A question from the agent" style={{ gap: 8 }}>
-        <Text style={{ ...baseFont(t), ...font(t, "sans", 700, t.base.size), lineHeight: t.base.lineHeight }}>The agent asks</Text>
-        <Text style={{ ...baseFont(t), color: t.c.text }} selectable>{ask.question}</Text>
-        <View style={{ gap: 6 }}>
-          {ask.options.map((o) => (
-            <Pressable
-              key={o}
-              accessibilityRole="button"
-              accessibilityLabel={o}
-              accessibilityState={{ disabled: sent }}
-              disabled={sent}
-              onPress={() => send({ action: "accept", content: { [ASK_USER_CHOICE]: o } })}
-              style={({ pressed }) => ({ minHeight: 44, justifyContent: "center", paddingVertical: 8, paddingHorizontal: 12, borderWidth: 1, borderColor: pressed ? t.c.accent : t.c.lineStrong, borderRadius: t.radius, backgroundColor: pressed ? t.c.accentWash : t.c.panel2, opacity: sent ? 0.6 : 1 })}
-            >
-              <Text style={{ ...font(t, "sans", 500, 14, 1.4), color: t.c.text }}>{o}</Text>
-            </Pressable>
-          ))}
-        </View>
-        {ask.other ? (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Input
-              accessibilityLabel="Your own answer"
-              placeholder="Something else"
-              editable={!sent}
-              returnKeyType="send"
-              onSubmitEditing={sendOwn}
-              value={own}
-              onChangeText={setOwn}
-              style={{ flex: 1 }}
-            />
-            <ContentButton kind="primary" title="Send" disabled={sent || !own.trim()} onPress={sendOwn} />
-          </View>
-        ) : null}
+        <Text style={{ ...baseFont(t), ...font(t, "sans", 700, t.base.size), lineHeight: t.base.lineHeight }}>{askHeading(card)}</Text>
+        {card.later ? <Text style={help}>{ASK_COPY.later}</Text> : null}
+        {card.questions.map((q, qi) => {
+          const picked = draft[q.id]?.chose ?? [];
+          return (
+            <View key={q.id} accessibilityRole={q.multi ? undefined : "radiogroup"} accessibilityLabel={q.question} style={{ gap: 6, ...(qi > 0 ? { marginTop: 6, paddingTop: 10, borderTopWidth: 1, borderTopColor: t.c.line } : null) }}>
+              <Text style={{ ...baseFont(t), color: t.c.text }} selectable>{q.question}</Text>
+              {q.context || q.multi ? <Text style={help}>{[q.context, q.multi ? ASK_COPY.multi : ""].filter(Boolean).join(" · ")}</Text> : null}
+              {q.options.map((o) => {
+                const on = picked.includes(o.label);
+                return (
+                  <Pressable
+                    key={o.label}
+                    accessibilityRole={once ? "button" : q.multi ? "checkbox" : "radio"}
+                    accessibilityLabel={o.recommended ? `${o.label}, ${ASK_COPY.recommended.toLowerCase()}` : o.label}
+                    accessibilityState={once ? { disabled: sent } : { disabled: sent, checked: on }}
+                    disabled={sent}
+                    onPress={() => (once ? send({ action: "accept", content: { [q.id]: o.label } }) : setDraft((d) => askToggle(card, d, q.id, o.label)))}
+                    style={({ pressed }) => ({ minHeight: 44, justifyContent: "center", paddingVertical: 8, paddingHorizontal: 12, borderWidth: 1, borderColor: pressed || on ? t.c.accent : t.c.lineStrong, borderRadius: t.radius, backgroundColor: pressed || on ? t.c.accentWash : t.c.panel2, opacity: sent ? 0.6 : 1 })}
+                  >
+                    <Text style={{ ...font(t, "sans", 500, 14, 1.4), color: t.c.text }}>
+                      {o.label}
+                      {o.recommended ? <Text style={{ ...font(t, "sans", 500, 12, 1.4), color: t.c.accent }}>{`  ${ASK_COPY.recommended}`}</Text> : null}
+                    </Text>
+                    {o.description ? <Text style={help}>{o.description}</Text> : null}
+                  </Pressable>
+                );
+              })}
+              {q.other ? (
+                <Input
+                  accessibilityLabel={askOwnLabel(card, q.question)}
+                  placeholder={ASK_COPY.own}
+                  editable={!sent}
+                  returnKeyType={lone ? "send" : "done"}
+                  onSubmitEditing={lone ? submit : undefined}
+                  value={draft[q.id]?.own ?? ""}
+                  onChangeText={(v) => setDraft((d) => askOwn(d, q.id, v))}
+                />
+              ) : null}
+            </View>
+          );
+        })}
         {error ? (
           <Banner kind="bad" style={{ marginBottom: 0 }}>
             <Text style={{ ...font(t, "sans", 400, 12, lh), color: bannerText(t, "bad") }}>{error}</Text>
           </Banner>
         ) : null}
-        <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-          <ContentButton kind="ghost" title="Decline" disabled={sent} onPress={() => send({ action: "decline" })} />
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 10 }}>
+          <ContentButton kind="ghost" title={card.later ? ASK_COPY.dismiss : ASK_COPY.decline} disabled={sent} onPress={() => send({ action: "decline" })} />
+          {!once || card.questions[0].other ? <ContentButton kind="primary" title={askSendLabel(answered, total)} disabled={sent || answered === 0} onPress={submit} /> : null}
         </View>
       </View>
     </Card>

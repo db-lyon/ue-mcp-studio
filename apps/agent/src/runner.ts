@@ -27,7 +27,7 @@ import { compactedMessages, conversationText, estimateMessagesTokens, isCompacte
 import type { QueuedMessage, ReplyImageInfo } from "@ue-mcp-studio/shared";
 import type { CardEntry, CardPost } from "@ue-mcp-studio/extension-api";
 import type { BusyTracker } from "./busy.js";
-import type { EditorOperationFailure } from "@ue-mcp-studio/shared";
+import type { EditorOperationFailure, PendingForm } from "@ue-mcp-studio/shared";
 import type { DialogBroker } from "./dialogs.js";
 import { TOOLS, WORK_TOOLS, editorConnected, executeTool, forModel, packageFile, validateInput, verifyUnknown, type AgentHost, type ToolExecution, type TurnCallOptions } from "./tools.js";
 import type Anthropic from "@anthropic-ai/sdk";
@@ -53,8 +53,8 @@ import { NOTHING, conditionalFor, pathsOf, type Composed } from "./instructions.
 import { NO_EFFECTS, SESSION_KEY, approvalKind, editorPreview, flowStepCall, flowStepKind, type ActionEffects } from "./approval-kind.js";
 import { AGENT_TOOL } from "./tools.js";
 import { AGENT_STOPPED, SUBAGENT_TOOLS, fromAgent, isFromAgent, isSubagentTool, runSubagentTool } from "./subagent-tools.js";
-import { NoticeLimit, USER_TOOLS, isUserTool, runUserTool } from "./user-tools.js";
-import type { FormBroker } from "./forms.js";
+import { NoticeLimit, USER_TOOLS, describeAnswers, isUserTool, runUserTool } from "./user-tools.js";
+import type { ElicitResult, FormBroker } from "./forms.js";
 import { SKILL_TOOL, agentTool, skillResult, skillsSection, type NativeHelper, type NativeRun } from "./native-runtime.js";
 import { DurableTurns } from "./durable/runtime.js";
 import type { HarnessClientOptions } from "./durable/client.js";
@@ -314,6 +314,8 @@ export interface RunnerOptions {
   askBeforeChanges?: () => boolean;
   /** What each kind of action does first: ask or go ahead. */
   approvals?: () => Approvals;
+  /** Folders besides the project's that "Allow in project" counts as the project: the engine's, when the user said so (#551). */
+  scopeDirs?: () => readonly string[];
   /** ue-mcp's effects per action, for the destructive-actions row. */
   effects?: ActionEffects;
   /** How ue-mcp's tools are put to the agent this turn: Micro unless given. */
@@ -892,11 +894,30 @@ export class AgentRunner {
     const forms = this.o.forms;
     const notify = this.o.notify;
     const r = await runUserTool(name, input, parent, {
-      ...(forms ? { ask: (params, sig) => forms.ask(s.id, name, params, sig) } : {}),
+      ...(forms ? { ask: (params, sig, card) => forms.ask(s.id, name, params, sig, card), askLater: (message, card) => void forms.askLater(s.id, name, message, card) } : {}),
       ...(notify ? { notify: (title, text) => notify(s.id, title, text) } : {}),
       takeNotice: () => this.noticeLimit.take(s.id, s.transcript),
     }, signal);
     return { text: r.text, isError: r.isError, outcome: r.isError ? "error" : "done", touched: [], saved: [] };
+  }
+
+  /**
+   * The user answered, or dismissed, an ask_user card the agent left in the chat: the answers go to the main agent
+   * as a message from the user, on any route (into a running reply, or starting a turn). A dismissal is a note the
+   * agent reads with the next message.
+   */
+  answerLater(form: PendingForm, result: ElicitResult): void {
+    const s = this.o.store.get(form.sessionId);
+    if (!s || !form.ask) return;
+    const named = form.ask.title ?? (form.ask.questions.length === 1 ? form.ask.questions[0].question : null);
+    const card = named ? `your question card "${named}"` : "your question card";
+    if (result.action !== "accept") {
+      s.notes.push(`The user dismissed ${card} without answering the questions still open on it.`);
+      this.o.store.save(s);
+      return;
+    }
+    const { text } = describeAnswers(form.ask, result.content);
+    void this.send(s.id, `Answers to ${card}:\n\n${text}`).catch((e) => this.o.host.log.warn(`answers to a question card in session ${s.id} did not reach the agent`, e));
   }
 
   private mainTools(s: StoredSession, surface = this.surface()) {
@@ -3350,7 +3371,7 @@ ${result}`);
     // A bad input fails in the executor without changing anything.
     if (validateInput(name, input)) return null;
     const rule = this.o.approvals?.()[kind];
-    const outside = rule === "project" ? callOutsideReason(this.o.host.projectDir, name, input) : null;
+    const outside = rule === "project" ? callOutsideReason(this.o.host.projectDir, name, input, this.o.scopeDirs?.() ?? []) : null;
     const asks = rule
       ? rule === "ask" || (rule === "project" && outside !== null)
       : (kind === "shell" || kind === "files") && (this.o.askBeforeChanges?.() ?? true);

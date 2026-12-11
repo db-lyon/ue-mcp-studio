@@ -24,7 +24,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 function asking() {
   const events: string[] = [];
   const broker = new FormBroker((type) => events.push(type));
-  const control: UserToolControl = { ask: (p, signal) => broker.ask("s1", "ask_user", p, signal), takeNotice: () => true };
+  const control: UserToolControl = { ask: (p, signal, card) => broker.ask("s1", "ask_user", p, signal, card), takeNotice: () => true };
   return { broker, control, events };
 }
 
@@ -34,10 +34,10 @@ describe("ask_user", () => {
     const call = runUserTool("ask_user", { question: "Which door?", options: ["Oak", "Steel", "Glass"] }, null, control, new AbortController().signal);
     await tick();
     const [form] = broker.list("s1");
-    expect(form).toMatchObject({ call: "ask_user", message: "Which door?", required: ["choice"] });
-    expect(askUserForm(form)).toEqual({ question: "Which door?", options: ["Oak", "Steel", "Glass"], other: false });
-    expect(broker.answer(form.id, { action: "accept", content: { choice: "Steel" } })).toBeNull();
-    expect(await call).toEqual({ text: "The user chose: Steel", isError: false });
+    expect(form).toMatchObject({ call: "ask_user", message: "Which door?", required: [] });
+    expect(askUserForm(form)).toEqual({ questions: [{ id: "answer", question: "Which door?", options: [{ label: "Oak" }, { label: "Steel" }, { label: "Glass" }], multi: false, other: false }], later: false });
+    expect(broker.answer(form.id, { action: "accept", content: { answer: "Steel" } })).toBeNull();
+    expect(await call).toEqual({ text: 'The user chose: Steel\n\nAnswers as data: {"answers":{"answer":"Steel"},"open":[]}', isError: false });
     expect(broker.list("s1")).toEqual([]);
   });
 
@@ -46,9 +46,93 @@ describe("ask_user", () => {
     const call = runUserTool("ask_user", { question: "Which door?", options: ["Oak", "Steel"], allow_other: true }, null, control, new AbortController().signal);
     await tick();
     const [form] = broker.list("s1");
-    expect(askUserForm(form)?.other).toBe(true);
-    broker.answer(form.id, { action: "accept", content: { choice: "Oak", other: "  a bead curtain " } });
-    expect(await call).toEqual({ text: "The user answered in their own words: a bead curtain", isError: false });
+    expect(askUserForm(form)?.questions[0].other).toBe(true);
+    broker.answer(form.id, { action: "accept", content: { "answer.other": "  a bead curtain " } });
+    expect((await call).text).toContain("- answer (Which door?): in their own words: a bead curtain");
+  });
+
+  it("puts several questions on one card, with descriptions, a recommendation and multiple choice, and returns the answers as data", async () => {
+    const { broker, control } = asking();
+    const call = runUserTool("ask_user", {
+      title: "Level decisions",
+      questions: [
+        { id: "lighting", question: "Which lighting?", context: "Baked costs build time.", options: [{ label: "Baked", description: "Lightmass, static", recommended: true }, { label: "Lumen" }] },
+        { id: "extras", question: "Which effects?", multi: true, options: ["Fog", "Bloom", "Rain"] },
+      ],
+    }, null, control, new AbortController().signal);
+    await tick();
+    const [form] = broker.list("s1");
+    const card = askUserForm(form)!;
+    expect(form.message).toBe("Level decisions");
+    expect(card.questions.map((q) => [q.id, q.multi])).toEqual([["lighting", false], ["extras", true]]);
+    expect(card.questions[0]).toMatchObject({ context: "Baked costs build time.", options: [{ label: "Baked", description: "Lightmass, static", recommended: true }, { label: "Lumen" }] });
+    broker.answer(form.id, { action: "accept", content: { lighting: "Baked", extras: ["Fog", "Rain", "Snow"] } });
+    const r = await call;
+    expect(r.text).toContain("- lighting (Which lighting?): Baked");
+    expect(r.text).toContain("- extras (Which effects?): Fog, Rain");
+    expect(r.text).toContain('Answers as data: {"answers":{"lighting":"Baked","extras":["Fog","Rain"]},"open":[]}');
+    expect(broker.list("s1")).toEqual([]);
+  });
+
+  it("keeps the questions left unanswered on a card in the chat, and says so", async () => {
+    const events: string[] = [];
+    const broker = new FormBroker((type) => events.push(type));
+    const later: Array<{ form: string; content: unknown }> = [];
+    broker.onLater = (f, r) => later.push({ form: f.id, content: r.action === "accept" ? r.content : r.action });
+    const control: UserToolControl = { ask: (p, signal, card) => broker.ask("s1", "ask_user", p, signal, card), askLater: (m, card) => void broker.askLater("s1", "ask_user", m, card), takeNotice: () => true };
+    const call = runUserTool("ask_user", {
+      questions: [
+        { id: "a", question: "First?", options: ["Yes", "No"] },
+        { id: "b", question: "Second?", options: ["Yes", "No"] },
+        { id: "c", question: "Third?", options: ["Yes", "No"] },
+      ],
+    }, null, control, new AbortController().signal);
+    await tick();
+    broker.answer(broker.list("s1")[0].id, { action: "accept", content: { a: "Yes" } });
+    const r = await call;
+    expect(r.text).toContain("Left open: b (Second?), c (Third?). They stay on a card in the chat");
+    const [rest] = broker.list("s1");
+    expect(askUserForm(rest)).toMatchObject({ later: true, questions: [{ id: "b" }, { id: "c" }] });
+    // Answering part of the card later leaves the rest on it; the last answer takes it away.
+    expect(broker.answer(rest.id, { action: "accept", content: {} })).toMatch(/at least one/);
+    expect(broker.answer(rest.id, { action: "accept", content: { c: "No" } })).toBeNull();
+    expect(askUserForm(broker.list("s1")[0])?.questions.map((q) => q.id)).toEqual(["b"]);
+    expect(broker.answer(rest.id, { action: "accept", content: { b: "Yes" } })).toBeNull();
+    expect(broker.list("s1")).toEqual([]);
+    expect(later).toEqual([{ form: rest.id, content: { c: "No" } }, { form: rest.id, content: { b: "Yes" } }]);
+  });
+
+  it("leaves the card in the chat and returns at once when told not to wait", async () => {
+    const broker = new FormBroker(() => {});
+    const control: UserToolControl = { askLater: (m, card) => void broker.askLater("s1", "ask_user", m, card), takeNotice: () => true };
+    const r = await runUserTool("ask_user", { question: "Which door?", options: ["Oak", "Steel"], wait: false }, null, control, new AbortController().signal);
+    expect(r).toMatchObject({ isError: false, text: expect.stringContaining("The card is in the chat") });
+    expect(askUserForm(broker.list("s1")[0])).toMatchObject({ later: true });
+  });
+
+  it("keeps a card left for later across a daemon restart, and drops it with its session", () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "studio-forms-")), "later-forms.json");
+    const first = new FormBroker(() => {}, undefined, file);
+    first.askLater("s1", "ask_user", "Which door?", { questions: [{ id: "answer", question: "Which door?", options: [{ label: "Oak" }, { label: "Steel" }], multi: false, other: false }], later: true });
+    const second = new FormBroker(() => {}, undefined, file);
+    expect(second.list("s1")).toHaveLength(1);
+    second.cancelSession("s1");
+    expect(second.list("s1")).toHaveLength(1);
+    second.dropSession("s1");
+    expect(new FormBroker(() => {}, undefined, file).list("s1")).toEqual([]);
+  });
+
+  it("refuses a card whose questions are not valid", async () => {
+    const { broker, control } = asking();
+    const signal = new AbortController().signal;
+    const bad = [
+      { questions: [] },
+      { questions: [{ question: "A?", options: ["x", "y"] }, { id: "q1", question: "B?", options: ["x", "y"] }] },
+      { questions: [{ id: "has space", question: "A?", options: ["x", "y"] }] },
+      { questions: [{ question: "A?", options: [{ label: "x", recommended: true }, { label: "y", recommended: true }] }] },
+    ];
+    for (const input of bad) expect((await runUserTool("ask_user", input, null, control, signal)).isError).toBe(true);
+    expect(broker.list()).toEqual([]);
   });
 
   it("says when the user declined", async () => {
@@ -222,11 +306,35 @@ describe("the runner, on Studio's own loop", () => {
     const s = store.create();
     const turn = runner.send(s.id, "make a door");
     await until(() => forms.list(s.id).length === 1);
-    forms.answer(forms.list(s.id)[0].id, { action: "accept", content: { choice: "Oak" } });
+    forms.answer(forms.list(s.id)[0].id, { action: "accept", content: { answer: "Oak" } });
     await turn;
     const call = store.get(s.id)!.transcript.find((t) => t.kind === "tool" && t.call.id === "q");
-    expect(call?.kind === "tool" && call.call).toMatchObject({ name: "ask_user", outcome: "done", result: "The user chose: Oak" });
+    expect(call?.kind === "tool" && call.call).toMatchObject({ name: "ask_user", outcome: "done", result: expect.stringMatching(/^The user chose: Oak\n/) });
     expect(names(requests.find((r) => !sub(r))!)).toEqual(expect.arrayContaining([...USER_TOOL_NAMES]));
     for (const n of USER_TOOL_NAMES) expect(names(requests.find(sub)!)).not.toContain(n);
+  });
+
+  it("sends the answers to a card left for later as a message from the user, which starts a turn", async () => {
+    const requests: ModelRequest[] = [];
+    const model: ModelProvider = {
+      async run(req) {
+        requests.push(JSON.parse(JSON.stringify(req)));
+        if (requests.length === 1) return { content: [{ type: "tool_use", id: "q", name: "ask_user", input: { title: "Doors", questions: [{ id: "door", question: "Which door?", options: ["Oak", "Steel"] }], wait: false } }] as never, stopReason: "tool_use" };
+        return text(requests.length === 2 ? "Carrying on meanwhile." : "Oak it is.");
+      },
+    };
+    const forms = new FormBroker(() => {});
+    const runner = new AgentRunner({ host, store, forms, provider: () => model, model: () => "claude-opus-5-5" });
+    forms.onLater = (f, r) => runner.answerLater(f, r);
+    const s = store.create();
+    await runner.send(s.id, "make a door");
+    expect(store.get(s.id)!.status).toBe("idle");
+    const [card] = forms.list(s.id);
+    expect(card.ask?.later).toBe(true);
+    expect(forms.answer(card.id, { action: "accept", content: { door: "Oak" } })).toBeNull();
+    await until(() => requests.length === 3 && store.get(s.id)!.status === "idle");
+    const users = store.get(s.id)!.transcript.filter((t) => t.kind === "user").map((t) => (t.kind === "user" ? t.text : ""));
+    expect(users[1]).toMatch(/^Answers to your question card "Doors":\n\nThe user chose: Oak/);
+    expect(forms.list(s.id)).toEqual([]);
   });
 });

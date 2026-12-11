@@ -12,6 +12,11 @@
  * - A program that only reads (ls, cat, grep, find without -delete or -exec)
  *   may name paths outside the folder, such as the engine's source, without
  *   asking (#554). Its output still asks when redirected outside.
+ * - A variable the command sets is read where it is used (d=../Engine; then
+ *   "$d/x.h" names ../Engine/x.h). One it does not set asks unless the
+ *   program only reads.
+ * - With the engine folder counted as the project (Approvals & review, #551),
+ *   paths in it are inside too.
  *
  * This decides when to ask. It does not sandbox the programs a command starts.
  */
@@ -146,8 +151,13 @@ function namesPlace(w: string): boolean {
 /** A quoted word that is one path, spaces and all, rather than code that holds paths. */
 const wholePath = (t: Token): boolean => t.quoted && namesPlace(t.text) && !/[()'",;=<>|]/.test(t.text);
 
+/** True when `p` is under the project folder or one of the other folders that count as the project (the engine's, #551). */
+export function insideScope(projectDir: string, also: readonly string[], p: string): boolean {
+  return insideProject(projectDir, p) || also.some((d) => insideProject(d, p));
+}
+
 /** The places a token names that are not inside the project; "unc" for a network share. */
-function outsidePlaces(projectDir: string, t: Token): string[] {
+function outsidePlaces(projectDir: string, also: readonly string[], t: Token): string[] {
   const found: string[] = [];
   for (const raw of wholePath(t) ? [t.text] : words(t.text)) {
     // A URL is not a path. A cmd-style switch such as /s reads as a root path and asks.
@@ -155,9 +165,23 @@ function outsidePlaces(projectDir: string, t: Token): string[] {
     if (HARMLESS.has(raw.toLowerCase())) continue;
     if (!namesPlace(raw)) continue;
     if (raw.startsWith("\\\\") || raw.startsWith("//")) found.push("unc");
-    else if (!insideProject(projectDir, resolvePath(projectDir, raw))) found.push(raw);
+    else if (!insideScope(projectDir, also, resolvePath(projectDir, raw))) found.push(raw);
   }
   return found;
+}
+
+/** A shell variable's use: $name or ${name}. */
+const VAR_USE = /\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g;
+
+/** A simple command that only sets variables (d=../Engine): name and value of each. */
+function assignments(seg: Token[]): Array<[string, string]> | null {
+  const out: Array<[string, string]> = [];
+  for (const t of seg) {
+    const m = /^([A-Za-z_]\w*)=([\s\S]*)$/.exec(t.text);
+    if (!m) return null;
+    out.push([m[1], m[2]]);
+  }
+  return out;
 }
 
 /** The program a simple command starts, lower case without its folder or .exe, and where its arguments begin. */
@@ -175,16 +199,39 @@ function programOf(seg: Token[]): { name: string; file: string; at: number } | n
  * Why a command asks under "Allow in project", worded to follow "it", or null
  * when it stays inside the project folder.
  */
-export function commandOutsideReason(projectDir: string, command: string): string | null {
+export function commandOutsideReason(projectDir: string, command: string, also: readonly string[] = []): string | null {
   if (DYNAMIC.test(command)) return "names a path that is only known when it runs";
   // A bare cd goes to the home folder.
   if (/(^|[;&|]\s*)cd\s*($|[;&|])/.test(command.trim())) return "changes to the home folder";
-  for (const seg of segments(command)) {
+  // Variables the command sets, read where it uses them: d=../Engine; cat "$d/x.h" names ../Engine/x.h.
+  const vars = new Map<string, string>();
+  const expand = (text: string): { text: string; unknown: boolean } => {
+    let unknown = false;
+    const out = text.replace(VAR_USE, (whole, a: string | undefined, b: string | undefined) => {
+      const v = vars.get((a ?? b)!);
+      if (v === undefined) unknown = true;
+      return v ?? whole;
+    });
+    return { text: out, unknown };
+  };
+  for (const raw of segments(command)) {
+    const set = assignments(raw);
+    if (set) {
+      // Setting a variable opens nothing; where its value is used is checked there.
+      for (const [name, value] of set) vars.set(name, expand(value).text);
+      continue;
+    }
+    const seg = raw.map((t) => {
+      const e = expand(t.text);
+      return { ...t, text: e.text, unknown: e.unknown };
+    });
     const program = programOf(seg);
     if (program && (RUNS_CODE.has(program.name) || SCRIPT_FILE.test(program.file))) return `runs ${program.name}, which can open files anywhere`;
     const readsOnly = !!program && READS_ONLY.has(program.name) && !(program.name === "find" && seg.some((t) => FIND_ACTS.has(t.text)));
     for (const t of seg) {
-      const places = outsidePlaces(projectDir, t);
+      // A variable the command does not set is known only when it runs: harmless to a program that only reads.
+      if (t.unknown && (t.out || !readsOnly)) return "names a path that is only known when it runs";
+      const places = outsidePlaces(projectDir, also, t);
       if (places.length === 0) continue;
       if (places.includes("unc")) return "names a network share";
       if (t.out) return `writes to ${places[0]}, outside the project`;
@@ -204,10 +251,10 @@ export function commandInsideProject(projectDir: string, command: string): boole
  * when it stays inside the project folder. Code a ue-mcp action runs in the
  * editor can open anything, so it always asks.
  */
-export function callOutsideReason(projectDir: string, name: string, input: Record<string, unknown>): string | null {
-  if (name === "shell") return typeof input.command === "string" ? commandOutsideReason(projectDir, input.command) : "has no command";
+export function callOutsideReason(projectDir: string, name: string, input: Record<string, unknown>, also: readonly string[] = []): string | null {
+  if (name === "shell") return typeof input.command === "string" ? commandOutsideReason(projectDir, input.command, also) : "has no command";
   if (name === "write_file" || name === "edit_file") {
-    return typeof input.path === "string" && insideProject(projectDir, resolvePath(projectDir, input.path)) ? null : "changes a file outside the project";
+    return typeof input.path === "string" && insideScope(projectDir, also, resolvePath(projectDir, input.path)) ? null : "changes a file outside the project";
   }
   return "runs code in the editor, which can open files anywhere";
 }

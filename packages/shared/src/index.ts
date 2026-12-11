@@ -13,6 +13,7 @@ import type { CardEntry } from "@ue-mcp-studio/extension-api";
 import type { CompactionRecord, ContextUsage, SessionSpend } from "./context.js";
 import type { SessionAgent, WorkingFacts } from "./agents.js";
 import type { ReplyImageInfo } from "./files.js";
+import type { AskCard } from "./ask-user.js";
 
 /** GET /v1/ext/studio/about */
 export interface StudioAbout {
@@ -165,6 +166,10 @@ export interface StudioSettings {
   askBeforeChanges: boolean;
   /** What each kind of action does first, in Approvals & review. */
   approvals: Approvals;
+  /** "Allow in project" also covers the engine's folder (#551). Absent from an older agent: off. */
+  engineInProject?: boolean;
+  /** The project's Engine folder as Studio found it, or null when it could not. Absent from an older agent. */
+  engineDir?: string | null;
   /** Checkpoint each turn and show what it changed, for sessions that have not set their own (per-turn review). */
   reviewTurns: boolean;
   /** The height dragged on the chat composer's divider, in pixels, or null for the default. */
@@ -213,6 +218,7 @@ export interface StudioSettingsUpdate {
   /** The old switch: sets the shell and file rows together. */
   askBeforeChanges?: boolean;
   approvals?: Partial<Approvals>;
+  engineInProject?: boolean;
   reviewTurns?: boolean;
   composerHeight?: number | null;
   dialogPolicy?: DialogPolicy;
@@ -1013,6 +1019,8 @@ export interface PendingForm {
   required: string[];
   /** Set on a ue-mcp guard's override form, from its _meta: the card shows it as a guard card (#163). */
   guard?: import("./guard.js").GuardFacts | null;
+  /** The agent's ask_user card, drawn as its questions by a client that knows it (askUserForm). */
+  ask?: AskCard;
 }
 
 /** How ue-mcp files feedback: ask first, file without asking, or keep it to review later. */

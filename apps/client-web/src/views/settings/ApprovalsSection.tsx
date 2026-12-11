@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import {
   APPROVAL_ROWS,
   DESTRUCTIVE_HOLD_SECONDS,
+  ENGINE_IN_PROJECT_LABEL,
   MAX_DIALOG_MINUTES,
+  engineInProjectHelp,
   PROJECT_SCOPED_KINDS,
   type AgentSettings,
   type ApprovalKind,
@@ -74,6 +76,11 @@ export function ApprovalsSection() {
             <Seg label={r.label} value={rule(r.kind)} options={PROJECT_SCOPED_KINDS.includes(r.kind) ? SCOPED_RULES : RULES} onChange={(v) => void save({ approvals: { [r.kind]: v } })} />
           </Row>
         ))}
+        {(rule("shell") === "project" || rule("files") === "project") && (
+          <Row inline title={ENGINE_IN_PROJECT_LABEL} help={engineInProjectHelp(settings.engineDir)}>
+            <Switch label={ENGINE_IN_PROJECT_LABEL} on={!!settings.engineDir && settings.engineInProject === true} disabled={!settings.engineDir} onChange={(v) => void save({ engineInProject: v })} />
+          </Row>
+        )}
         </RemoteReadOnly>
         <p className="cfg-note">All other actions run without asking.</p>
       </Card>

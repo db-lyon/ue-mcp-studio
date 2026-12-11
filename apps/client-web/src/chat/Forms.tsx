@@ -1,8 +1,8 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
-import { ASK_USER_CHOICE, ASK_USER_OTHER, askUserForm, guardOverrideOf, guardTitle, type FormField, type GuardOverride, type PendingForm } from "@ue-mcp-studio/shared";
+import { askAnswersOnPress, askContent, askOwn, askToggle, askUserForm, guardOverrideOf, guardTitle, type AskCard as AskCardSpec, type AskDraft, type FormField, type GuardOverride, type PendingForm } from "@ue-mcp-studio/shared";
 import { api } from "../api";
 import type { DaemonState } from "../state";
-import { formContent, formInitial } from "@ue-mcp-studio/client-core";
+import { ASK_COPY, askHeading, askOwnLabel, askSendLabel, formContent, formInitial } from "@ue-mcp-studio/client-core";
 
 /** The forms waiting in this session, kept current from studio.form.changed. */
 export function useForms(daemon: Pick<DaemonState, "events" | "streaming">, sessionId: string | null): PendingForm[] {
@@ -22,8 +22,8 @@ export function FormCards({ forms }: { forms: PendingForm[] }) {
   return (
     <div className="approvals" role="region" aria-label="Waiting for your answer">
       {forms.map((f) => {
-        const ask = askUserForm(f);
-        if (ask) return <AskCard key={f.id} form={f} ask={ask} />;
+        const card = askUserForm(f);
+        if (card) return <AskCard key={f.id} form={f} card={card} />;
         const guard = guardOverrideOf(f);
         return guard ? <GuardOverrideCard key={f.id} form={f} guard={guard} /> : <FormCard key={f.id} form={f} />;
       })}
@@ -194,14 +194,24 @@ export function FormCard({ form }: { form: PendingForm }) {
 }
 
 /**
- * The agent's ask_user question: each option a button that answers at once,
- * a line for an answer of the user's own when the question allows one, and
- * Decline.
+ * The agent's ask_user card: each question with its options (a description
+ * and the agent's recommendation where given), single or multiple choice, a
+ * line for an answer of the user's own where allowed, and Send, which may
+ * leave questions open for later. A lone single-choice question answers on
+ * the press. A card the agent did not wait on says so and offers Dismiss.
  */
-export function AskCard({ form, ask }: { form: PendingForm; ask: NonNullable<ReturnType<typeof askUserForm>> }) {
+export function AskCard({ form, card }: { form: PendingForm; card: AskCardSpec }) {
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [own, setOwn] = useState("");
+  const [draft, setDraft] = useState<AskDraft>({});
+  // A later card keeps its open questions after a partial answer: a fresh draft for what is left.
+  useEffect(() => {
+    setSent(false);
+    setDraft({});
+  }, [card.questions.map((q) => q.id).join(",")]);
+  const once = askAnswersOnPress(card);
+  const { content, answered } = askContent(card, draft);
+  const total = card.questions.length;
   const send = (answer: Parameters<typeof api.answerForm>[1]) => {
     setSent(true);
     setError(null);
@@ -210,45 +220,66 @@ export function AskCard({ form, ask }: { form: PendingForm; ask: NonNullable<Ret
       setError(e.message);
     });
   };
-  const sendOwn = () => {
-    if (!sent && own.trim()) send({ action: "accept", content: { [ASK_USER_OTHER]: own.trim() } });
+  const submit = () => {
+    if (!sent && answered > 0) send({ action: "accept", content });
   };
+  const lone = total === 1 && !card.title;
   return (
     <div className="approval-card card" role="group" aria-label="A question from the agent">
       <div className="approval-head">
-        <strong>The agent asks</strong>
+        <strong>{askHeading(card)}</strong>
       </div>
-      <p className="ask-question">{ask.question}</p>
-      <div className="ask-options">
-        {ask.options.map((o) => (
-          <button key={o} type="button" className="ask-option" disabled={sent} onClick={() => send({ action: "accept", content: { [ASK_USER_CHOICE]: o } })}>
-            {o}
-          </button>
-        ))}
-      </div>
-      {ask.other && (
-        <div className="row ask-own">
-          <input
-            type="text"
-            aria-label="Your own answer"
-            placeholder="Something else"
-            value={own}
-            disabled={sent}
-            onChange={(e) => setOwn(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                sendOwn();
-              }
-            }}
-          />
-          <button className="primary" disabled={sent || !own.trim()} onClick={sendOwn}>Send</button>
-        </div>
-      )}
+      {card.later && <span className="form-help">{ASK_COPY.later}</span>}
+      {card.questions.map((q) => {
+        const picked = draft[q.id]?.chose ?? [];
+        return (
+          <div key={q.id} className="ask-q" role={q.multi ? "group" : "radiogroup"} aria-label={q.question}>
+            <p className="ask-question">{q.question}</p>
+            {(q.context || q.multi) && <span className="form-help">{[q.context, q.multi ? ASK_COPY.multi : ""].filter(Boolean).join(" · ")}</span>}
+            <div className="ask-options">
+              {q.options.map((o) => {
+                const on = picked.includes(o.label);
+                return (
+                  <button
+                    key={o.label}
+                    type="button"
+                    className={on ? "ask-option on" : "ask-option"}
+                    disabled={sent}
+                    {...(once ? {} : { role: q.multi ? "checkbox" : "radio", "aria-checked": on })}
+                    aria-label={o.recommended ? `${o.label}, ${ASK_COPY.recommended.toLowerCase()}` : o.label}
+                    onClick={() => (once ? send({ action: "accept", content: { [q.id]: o.label } }) : setDraft((d) => askToggle(card, d, q.id, o.label)))}
+                  >
+                    {o.label}
+                    {o.recommended && <span className="ask-rec">{ASK_COPY.recommended}</span>}
+                    {o.description && <span className="ask-option-desc">{o.description}</span>}
+                  </button>
+                );
+              })}
+            </div>
+            {q.other && (
+              <input
+                type="text"
+                aria-label={askOwnLabel(card, q.question)}
+                placeholder={ASK_COPY.own}
+                value={draft[q.id]?.own ?? ""}
+                disabled={sent}
+                onChange={(e) => setDraft((d) => askOwn(d, q.id, e.target.value))}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && lone) {
+                    e.preventDefault();
+                    submit();
+                  }
+                }}
+              />
+            )}
+          </div>
+        );
+      })}
       {error && <div className="banner bad small">{error}</div>}
       <div className="row form-actions">
         <span className="spacer" />
-        <button className="ghost" disabled={sent} onClick={() => send({ action: "decline" })}>Decline</button>
+        <button className="ghost" disabled={sent} onClick={() => send({ action: "decline" })}>{card.later ? ASK_COPY.dismiss : ASK_COPY.decline}</button>
+        {(!once || card.questions[0].other) && <button className="primary" disabled={sent || answered === 0} onClick={submit}>{askSendLabel(answered, total)}</button>}
       </div>
     </div>
   );
