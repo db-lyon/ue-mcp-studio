@@ -72,6 +72,43 @@ export interface PlanUsage {
   at: number;
 }
 
+/**
+ * A signed-in plan whose usage Studio reads from headers it has not yet seen on
+ * a live reply since the daemon started (#676): the ChatGPT x-codex-* headers
+ * are read in their documented shape, so until a reply carries them the panel
+ * says the reading is unconfirmed instead of promising one.
+ */
+export interface PlanUnverified {
+  signIn: "chatgpt";
+  /** When the last reply on this sign-in arrived without the headers, ms since the epoch; null when no reply has arrived yet. */
+  lastReplyAt: number | null;
+}
+
+/**
+ * One local day's requests on one API key or custom endpoint (#676): the
+ * tokens the provider reported, the cost where the provider reported one, and
+ * apart from it an estimate at list prices for the requests it did not price.
+ */
+export interface KeySpendDay {
+  /** The local day, YYYY-MM-DD. */
+  day: string;
+  /** The key's vendor ("anthropic", "openai", "google") or the endpoint's vendor id ("endpoint:<id>"). */
+  key: string;
+  /** The key's name as Settings shows it ("Anthropic key", an endpoint's name), in the plan-usage answer. */
+  name?: string;
+  input: number;
+  cacheRead: number;
+  cacheWrite: number;
+  output: number;
+  requests: number;
+  /** The sum of the costs the provider reported, in USD; absent when no request that day came with one. */
+  reportedUsd?: number;
+  /** How many of the requests came with a reported cost. */
+  reportedRequests: number;
+  /** The requests without a reported cost at the vendor's list prices, in USD: an estimate, absent when Studio has no prices for the model. */
+  estimatedUsd?: number;
+}
+
 /** Whether the panel offers the Studio plan sign-in. Off: it is hidden everywhere. */
 export const STUDIO_PLAN_AVAILABLE = false;
 

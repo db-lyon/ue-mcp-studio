@@ -5,7 +5,7 @@
  * a service for usage, and nothing is guessed: a window the service did not
  * report is absent, and every reading keeps when it arrived.
  */
-import type { PlanUsage, PlanWindow } from "@ue-mcp-studio/shared";
+import type { PlanUnverified, PlanUsage, PlanWindow } from "@ue-mcp-studio/shared";
 
 /** The Claude runtime's rate-limit info, as its rate_limit_event carries it (the SDK's SDKRateLimitInfo). */
 export interface ClaudeRateLimit {
@@ -35,6 +35,9 @@ const percent = (n: number): number => Math.max(0, Math.min(100, n <= 1 ? n * 10
 
 export class PlanUsageStore {
   private readonly plans = new Map<PlanUsage["signIn"], PlanUsage>();
+  /** Whether a ChatGPT reply has carried the plan headers since the daemon started, and when the last reply without them arrived. */
+  private chatgptConfirmed = false;
+  private chatgptBareReplyAt: number | null = null;
   /** Told after every reading, for the clients that show it. */
   onChange?: () => void;
 
@@ -96,6 +99,7 @@ export class PlanUsageStore {
    * seconds to reset). A reply without them changes nothing.
    */
   chatgptHeaders(h: HeaderSource): void {
+    let read = false;
     for (const kind of ["primary", "secondary"] as const) {
       const used = num(header(h, `x-codex-${kind}-used-percent`));
       const minutes = num(header(h, `x-codex-${kind}-window-minutes`));
@@ -103,9 +107,20 @@ export class PlanUsageStore {
       const at = num(header(h, `x-codex-${kind}-reset-at`));
       const resetsAt = at !== null ? at * 1000 : after !== null ? this.now() + after * 1000 : null;
       if (used === null && resetsAt === null) continue;
+      read = true;
       // The header is a percentage already ("12.0").
       this.put("chatgpt", { kind, used: used === null ? null : Math.max(0, Math.min(100, used)), resetsAt, ...(minutes !== null ? { minutes } : {}) });
     }
+    if (read) this.chatgptConfirmed = true;
+    else if (!this.chatgptConfirmed) {
+      this.chatgptBareReplyAt = this.now();
+      this.onChange?.();
+    }
+  }
+
+  /** The plans read from headers no live reply has carried yet since the daemon started: ChatGPT's, until one does. */
+  unverified(): PlanUnverified[] {
+    return this.chatgptConfirmed ? [] : [{ signIn: "chatgpt", lastReplyAt: this.chatgptBareReplyAt }];
   }
 
   /** A ChatGPT usage-limit error: when it said the limit resets, as resets_at (seconds) or resets_in_seconds. */

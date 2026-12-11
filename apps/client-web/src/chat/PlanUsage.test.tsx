@@ -35,6 +35,36 @@ describe("plan usage (#676)", () => {
     expect(screen.getByText(/Not available for this route/)).toBeTruthy();
   });
 
+  it("marks a ChatGPT reading unconfirmed until a reply carries its headers, instead of the promise line", () => {
+    render(<PlanUsageSection answer={{ now: NOW, plans: [], unverified: [{ signIn: "chatgpt", lastReplyAt: null }] }} />);
+    const section = screen.getByRole("region", { name: "Plan usage" });
+    expect(section.textContent).toContain("ChatGPT plan: unconfirmed.");
+    expect(section.textContent).not.toContain("Plan usage shows here after a reply");
+  });
+
+  it("lists each API key's days with the reported cost apart from the estimate", () => {
+    const today = new Date(NOW);
+    const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    render(<PlanUsageSection answer={{ now: NOW, plans: [], keys: [
+      { day, key: "anthropic", name: "Anthropic key", input: 1200, cacheRead: 0, cacheWrite: 0, output: 300, requests: 3, reportedRequests: 0, estimatedUsd: 0.05 },
+      { day, key: "endpoint:r", name: "Router", input: 500, cacheRead: 0, cacheWrite: 0, output: 50, requests: 1, reportedRequests: 1, reportedUsd: 0.02 },
+    ] }} route="key:anthropic" />);
+    const keys = screen.getByRole("region", { name: "API key spend" });
+    expect(keys.textContent).toContain("Today");
+    expect(screen.getByText(/^Anthropic key: 3 requests/).textContent).toContain("About $0.05 at list prices (estimate).");
+    expect(screen.getByText(/^Router: 1 request,/).textContent).toContain("$0.02 reported.");
+    expect(keys.textContent).toContain("an estimate is at list prices");
+  });
+
+  it("shows no key spend section to an older daemon or on a sign-in with nothing spent on a key", () => {
+    const { rerender } = render(<PlanUsageSection answer={{ now: NOW, plans: [] }} route="key:anthropic" />);
+    expect(screen.queryByRole("region", { name: "API key spend" })).toBeNull();
+    rerender(<PlanUsageSection answer={{ now: NOW, plans: [], keys: [] }} route="claude" />);
+    expect(screen.queryByRole("region", { name: "API key spend" })).toBeNull();
+    rerender(<PlanUsageSection answer={{ now: NOW, plans: [], keys: [] }} route="key:anthropic" />);
+    expect(screen.getByRole("region", { name: "API key spend" }).textContent).toContain("counted here per day");
+  });
+
   it("reads when the chat opens and again as each turn ends, not while it runs", async () => {
     const read = vi.fn(async () => ({ now: NOW, plans: [{ signIn: "claude" as const, at: NOW, windows: [] }] }));
     const { rerender } = render(<Reader busy={true} read={read} />);

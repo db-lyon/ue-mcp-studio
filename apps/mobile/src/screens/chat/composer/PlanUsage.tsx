@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from "react";
 import { View } from "react-native";
-import { PLAN_COPY, planName, planReadAt, planWindowLine, routeIsKey, windowLevel, type PlanUsageAnswer, type PlanWarning } from "@ue-mcp-studio/client-core";
+import { KEY_SPEND_COPY, PLAN_COPY, keySpendDays, keySpendLine, planName, planReadAt, planUnverifiedLine, planWindowLine, routeIsKey, windowLevel, type PlanUsageAnswer, type PlanWarning } from "@ue-mcp-studio/client-core";
 import { T, labelFont, useTheme } from "../../../ui";
 import { small } from "../../../chat/styles";
 import { IconButton } from "./ContextMeter";
@@ -32,11 +32,12 @@ export function PlanUsageSection({ answer, route }: { answer: PlanUsageAnswer | 
   const t = useTheme();
   if (!answer) return null;
   const now = answer.now;
+  const unverified = answer.unverified ?? [];
   const tone = (level: "ok" | "warn" | "danger") => (level === "danger" ? t.c.badText : level === "warn" ? t.c.warnText : t.c.text);
   return (
     <View accessibilityLabel={PLAN_COPY.heading} style={{ marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: t.c.line, gap: 4 }}>
       <T style={labelFont(t)}>{PLAN_COPY.heading}</T>
-      {answer.plans.length === 0 ? <T style={[small(t), { color: t.c.dim }]}>{routeIsKey(route) ? PLAN_COPY.apiKey : PLAN_COPY.none}</T> : null}
+      {answer.plans.length === 0 && unverified.length === 0 ?<T style={[small(t), { color: t.c.dim }]}>{routeIsKey(route) ? PLAN_COPY.apiKey : PLAN_COPY.none}</T> : null}
       {answer.plans.map((p) => (
         <View key={p.signIn} style={{ gap: 2, marginTop: 4 }}>
           <T style={small(t)}>
@@ -48,6 +49,33 @@ export function PlanUsageSection({ answer, route }: { answer: PlanUsageAnswer | 
           ))}
         </View>
       ))}
+      {unverified.map((u) => (
+        <T key={u.signIn} style={[small(t), { color: t.c.dim, marginTop: 4 }]}>{planUnverifiedLine(u, now)}</T>
+      ))}
+      <KeySpendSection answer={answer} route={route} />
+    </View>
+  );
+}
+
+/** Each API key's and endpoint's last seven days (#676), as the web draws them: the provider's counts, its reported cost, and apart from it an estimate. */
+export function KeySpendSection({ answer, route }: { answer: PlanUsageAnswer; route?: string | null }) {
+  const t = useTheme();
+  const days = keySpendDays(answer.keys, answer.now);
+  // An older daemon sends no keys; a sign-in route with no key spend has nothing to say here.
+  if (!answer.keys || (days.length === 0 && !routeIsKey(route))) return null;
+  return (
+    <View accessibilityLabel={KEY_SPEND_COPY.heading} style={{ marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: t.c.line, gap: 4 }}>
+      <T style={labelFont(t)}>{KEY_SPEND_COPY.heading}</T>
+      {days.length === 0 ? <T style={[small(t), { color: t.c.dim }]}>{KEY_SPEND_COPY.none}</T> : null}
+      {days.map((g) => (
+        <View key={g.day} style={{ gap: 2, marginTop: 4 }}>
+          <T style={small(t)}>{g.label}</T>
+          {g.rows.map((k) => (
+            <T key={k.key} style={small(t)}>{keySpendLine(k)}</T>
+          ))}
+        </View>
+      ))}
+      {days.length > 0 ? <T style={[small(t), { color: t.c.dim, marginTop: 4 }]}>{KEY_SPEND_COPY.note}</T> : null}
     </View>
   );
 }
