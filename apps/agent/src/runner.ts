@@ -414,6 +414,26 @@ export function parseDirty(text: string): string[] | null {
   return [...names].sort();
 }
 
+/** level(get_current)'s map package (/Game/Maps/L_Playtest), or null. */
+export function parseLevel(text: string): string | null {
+  try {
+    const v = JSON.parse(text) as Record<string, unknown>;
+    if (!v || v.success === false) return null;
+    const path = typeof v.mapPackagePath === "string" && v.mapPackagePath ? v.mapPackagePath
+      : typeof v.levelPath === "string" && v.levelPath ? v.levelPath.replace(/\.[^./]+$/, "") : null;
+    return path;
+  } catch {
+    return null;
+  }
+}
+
+/** What the crash note says about the map: the one open before, when the editor came back on another. */
+export function levelLine(before: string | null, now: string | null): string {
+  if (!before || before === now) return "";
+  const where = now ? `it came back on ${now}` : "it may have come back on another map";
+  return `\nBefore the crash the editor had ${before} open; ${where}. Open ${before} with level(load) before going on with work in it, and save there.`;
+}
+
 /** A promise's value, or null as soon as the signal aborts. The work goes on; its result is dropped. */
 export function unlessAborted<T>(p: Promise<T>, signal: AbortSignal): Promise<T | null> {
   if (signal.aborted) return Promise.resolve(null);
@@ -542,6 +562,10 @@ export class AgentRunner {
   private lostPackages: string[] = [];
   /** A dirty-package read in flight, and whether another change came in meanwhile. */
   private dirtyRead: { again: boolean } | null = null;
+  /** The map the editor had open, read with the dirty packages after each change. */
+  private level: string | null = null;
+  /** The map open when the editor last crashed, for the note when it comes back (#159). */
+  private lostLevel: string | null = null;
   private readonly unsubscribe: () => void;
   /** Where the images a tool showed the model are kept for the panel. */
   private readonly files: AttachmentStore;
@@ -633,6 +657,7 @@ export class AgentRunner {
           : "the editor connection dropped";
         // What was unsaved when it went: the last dirty-package list the editor gave.
         this.lostPackages = cause === "crashed" ? [...this.dirty] : [];
+        this.lostLevel = cause === "crashed" ? this.level : null;
         for (const s of o.store.all()) {
           const turn = this.busy(s);
           // The turn's transcript keeps the disconnect and its cause after the waiting line is gone (#144).
@@ -644,9 +669,18 @@ export class AgentRunner {
           }
         }
       } else if (e.type === "editor.connected") {
-        // With the editor back, what the crash lost is listed at once, not on the session's next message.
-        for (const s of o.store.all()) if (s.crashed && this.busy(s)) this.reconcileCrash(s);
-        this.resumeAll();
+        // With the editor back, what the crash lost is listed at once, not on the session's next message,
+        // with the map it opened on when that is not the one it had open (#159).
+        const crashed = o.store.all().filter((s) => s.crashed && this.busy(s));
+        if (crashed.length === 0) {
+          this.resumeAll();
+        } else {
+          void (this.lostLevel ? this.readLevel() : Promise.resolve(null)).then((levelNow) => {
+            for (const s of crashed) if (s.crashed) this.reconcileCrash(s, levelNow);
+            if (levelNow) this.level = levelNow;
+            this.resumeAll();
+          });
+        }
       } else if (e.type === "studio.busy.changed" && e.data.failure && !e.data.operation) {
         // The restart or rebuild ended without the editor: nothing will bring it back, so stop waiting for it.
         this.resumeAll();
@@ -4290,6 +4324,10 @@ ${result}`);
         const body = r.isError ? null : parseDirty(r.content.map((c) => c.text ?? "").join(""));
         if (body) this.dirty = body;
       })
+      .then(() => this.readLevel())
+      .then((level) => {
+        if (level) this.level = level;
+      })
       .catch(() => undefined)
       .finally(() => {
         this.dirtyRead = null;
@@ -4297,8 +4335,14 @@ ${result}`);
       });
   }
 
+  /** The map the editor has open now, or null when it cannot say. */
+  private async readLevel(): Promise<string | null> {
+    const r = await this.o.host.callAction("level", "get_current", {}).catch(() => null);
+    return r && !r.isError ? parseLevel(r.content.map((c) => c.text ?? "").join("")) : null;
+  }
+
   /** After a crash: list what the session changed and never saved, the packages unsaved in the editor, and saved assets that are not on disk. */
-  private reconcileCrash(s: StoredSession): void {
+  private reconcileCrash(s: StoredSession, levelNow: string | null = null): void {
     s.crashed = false;
     const lost: string[] = this.lostPackages.map((p) => `package ${p} (unsaved in the editor)`);
     for (const t of s.touched) {
@@ -4312,9 +4356,10 @@ ${result}`);
       }
     }
     s.touched = s.touched.filter((t) => t.saved);
-    const note = lost.length === 0
+    const note = (lost.length === 0
       ? "The editor crashed. Every change this session made had been saved."
-      : `The editor crashed. These changes are gone and must be redone if still wanted:\n- ${lost.join("\n- ")}`;
+      : `The editor crashed. These changes are gone and must be redone if still wanted:\n- ${lost.join("\n- ")}`)
+      + levelLine(this.lostLevel, levelNow);
     s.notes.push(note);
     this.addEntry(s, { kind: "note", text: note, at: now() });
   }
