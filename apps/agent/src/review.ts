@@ -218,6 +218,10 @@ export class ReviewBroker {
       try {
         const before = await this.checkpoint(`Before: ${turnLabel(s, s.turn.start)}`);
         s.reviewing = { before: before.id, turn: s.turn.start };
+        // #185: the first point on the timeline is the project as the session found it.
+        if (!(s.timeline ?? []).some((m) => m.kind !== "restore")) {
+          this.mark(s, { checkpoint: before.id, label: "Session start", at: this.now(), kind: "start" });
+        }
       } catch (e) {
         this.o.host.log.warn("the checkpoint before the turn failed; this turn is not reviewed", e);
       }

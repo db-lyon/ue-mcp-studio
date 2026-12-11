@@ -88,7 +88,10 @@ describe("the checkpoints around a turn", () => {
     expect(review.items[0].native!.reason).toMatch(/diff view opens assets only/);
     // The editor is never asked for a picture: the daemon's asset diff carries them.
     expect(calls.filter((c) => c.category === "editor")).toEqual([]);
-    expect(store.get(s.id)!.timeline).toEqual([{ checkpoint: review.after, label: "Make the box bigger", at: "2026-10-24T10:01:00.000Z", kind: "turn", turn: 0 }]);
+    expect(store.get(s.id)!.timeline).toEqual([
+      { checkpoint: review.before, label: "Session start", at: "2026-10-24T10:01:00.000Z", kind: "start" },
+      { checkpoint: review.after, label: "Make the box bigger", at: "2026-10-24T10:01:00.000Z", kind: "turn", turn: 0 },
+    ]);
     expect(published.some((p) => p.type === "transcript.added" && p.data?.sessionId === s.id)).toBe(true);
   });
 
@@ -147,7 +150,7 @@ describe("the checkpoints around a turn", () => {
     await broker.turnStarted(s);
     await broker.turnEnded(s);
     expect(reviewOf(s)).toBeUndefined();
-    expect(store.get(s.id)!.timeline).toHaveLength(1);
+    expect(store.get(s.id)!.timeline!.map((m) => m.kind)).toEqual(["start", "turn"]);
   });
 
   it("takes no checkpoints with the session's switch off, or the default off", async () => {
@@ -292,8 +295,9 @@ describe("the timeline", () => {
     await broker.turnEnded(first);
 
     const marks = store.get(first.id)!.timeline!;
-    expect(marks.map((m) => m.label)).toEqual(["first", "second"]);
-    const r = await broker.restoreTo(first.id, { checkpoint: marks[0].checkpoint });
+    // One start mark, before the first turn only (#185).
+    expect(marks.map((m) => m.label)).toEqual(["Session start", "first", "second"]);
+    const r = await broker.restoreTo(first.id, { checkpoint: marks[1].checkpoint });
     expect("timeline" in r).toBe(true);
     expect(cp.files.get("Config/DefaultGame.ini")).toBe("Speed=2");
     const restore = store.get(first.id)!.timeline!.at(-1)!;
@@ -303,6 +307,11 @@ describe("the timeline", () => {
     expect(cp.files.get("Config/DefaultGame.ini")).toBe("Speed=3");
     expect(store.get(first.id)!.timeline!.at(-1)!.undone).toBe(true);
     expect(await broker.undoRestore(first.id, { checkpoint: restore.checkpoint })).toMatchObject({ status: 409 });
+
+    // Restore to the session start: the project as it was before the first turn.
+    await broker.restoreTo(first.id, { checkpoint: marks[0].checkpoint });
+    expect(cp.files.get("Config/DefaultGame.ini")).toBe("Speed=1");
+    expect(store.get(first.id)!.timeline!.at(-1)).toMatchObject({ kind: "restore", label: "Restored to: Session start" });
   });
 });
 
