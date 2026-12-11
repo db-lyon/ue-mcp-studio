@@ -4,6 +4,8 @@
 #pragma once
 
 #include <cctype>
+#include <cwchar>
+#include <cwctype>
 #include <string>
 #include <vector>
 
@@ -110,6 +112,24 @@ inline bool allowed(const std::string& method, const std::string& path) {
     }
   }
   return false;
+}
+
+/**
+ * The file a package spec names on this computer, or "" for a registry spec:
+ * a file: spec, a path with a drive or that starts with a slash or a dot, or
+ * a .tgz tarball. Used to check UE_MCP_APP_PACKAGE before npx is handed it.
+ */
+inline std::wstring localPackagePath(const std::wstring& spec) {
+  std::wstring p = spec;
+  if (p.empty()) return L"";
+  if (p.compare(0, 5, L"file:") == 0) return p.substr(5);
+  auto ends = [&](const wchar_t* s) {
+    size_t n = wcslen(s);
+    return p.size() >= n && _wcsicmp(p.c_str() + p.size() - n, s) == 0;
+  };
+  bool drive = p.size() >= 3 && iswalpha(p[0]) && p[1] == L':' && (p[2] == L'\\' || p[2] == L'/');
+  if (drive || p[0] == L'\\' || p[0] == L'/' || p[0] == L'.' || ends(L".tgz") || ends(L".tar.gz")) return p;
+  return L"";
 }
 
 /** The ue-mcp npm spec to run: the exact version once known, else the channel's tag. */

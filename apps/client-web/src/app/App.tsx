@@ -254,6 +254,7 @@ export function App({ initial = "projects" }: { initial?: Screen } = {}) {
         </div>
       </nav>
       <main className="app-main">
+        {m.state.devPackageMissing && <DevPackageMissing missing={m.state.devPackageMissing} channel={m.state.channel} />}
         {needsNode && screen === "projects" ? (
           <NodeCard state={m.state} refreshNode={m.refreshNode} onInstalled={() => void m.refresh()} />
         ) : (
@@ -266,6 +267,18 @@ export function App({ initial = "projects" }: { initial?: Screen } = {}) {
           </>
         )}
       </main>
+    </div>
+  );
+}
+
+/** A developer override naming a file that is gone: the app ignores it, and says which variable and path to fix. */
+export function DevPackageMissing({ missing, channel }: { missing: { variable: string; path: string }; channel: string }) {
+  return (
+    <div className="banner warn app-banner" role="alert">
+      <span>
+        <code>{missing.variable}</code> names <code>{missing.path}</code>, which is not there, so the app runs ue-mcp from the {channel} channel instead.
+        Remove the variable, or point it at a file that exists, and restart the app.
+      </span>
     </div>
   );
 }

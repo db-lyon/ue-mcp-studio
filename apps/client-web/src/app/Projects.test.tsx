@@ -198,6 +198,17 @@ describe("a bridge built for a different engine build", () => {
   });
 });
 
+describe("a developer override that names a missing file", () => {
+  it("says which variable and path the app ignored, and still lists the projects", async () => {
+    const h = fakeHost();
+    h.getstate.mockResolvedValue({ ...STATE, devPackageMissing: { variable: "UE_MCP_APP_PACKAGE", path: "C:\\dev\\ue-mcp-9.tgz" } });
+    render(<App />);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("UE_MCP_APP_PACKAGE names C:\\dev\\ue-mcp-9.tgz, which is not there, so the app runs ue-mcp from the latest channel instead.");
+    expect((await projectRows()).length).toBeGreaterThan(0);
+  });
+});
+
 describe("a report this app cannot read", () => {
   it("offers Update UE-MCP, which opens Settings where the update is, beside Check again", async () => {
     const h = fakeHost();

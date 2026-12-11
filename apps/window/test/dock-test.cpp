@@ -609,6 +609,17 @@ int main() {
     CHECK((job::lines("\x1b[32mok\x1b[0m a\r\n\n  \nb") == std::vector<std::string>{"ok a", "b"}));
   });
 
+  test("UE_MCP_APP_PACKAGE is checked as a file only when it names one", [] {
+    CHECK(job::localPackagePath(L"C:\\dev\\ue-mcp-1.4.16.tgz") == L"C:\\dev\\ue-mcp-1.4.16.tgz");
+    CHECK(job::localPackagePath(L"D:/dev/ue-mcp") == L"D:/dev/ue-mcp");
+    CHECK(job::localPackagePath(L"file:../ue-mcp.tgz") == L"../ue-mcp.tgz");
+    CHECK(job::localPackagePath(L"./ue-mcp") == L"./ue-mcp");
+    CHECK(job::localPackagePath(L"ue-mcp-1.4.16.TGZ") == L"ue-mcp-1.4.16.TGZ");
+    CHECK(job::localPackagePath(L"ue-mcp@1.4.16") == L"");
+    CHECK(job::localPackagePath(L"github:db-lyon/ue-mcp") == L"");
+    CHECK(job::localPackagePath(L"") == L"");
+  });
+
   test("the app reaches a daemon by project key, for the calls it needs and no others", [] {
     CHECK(job::validKey("0e9f3c9aae1e89bb"));
     CHECK(!job::validKey("0E9F3C9AAE1E89BB"));
