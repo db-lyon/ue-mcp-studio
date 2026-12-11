@@ -18,6 +18,7 @@ import type {
   SessionUpdate,
   ApprovalDecision,
   BusyState,
+  EditorLogTail,
   StudioRefusal,
   AssetOpenResponse,
   FileReadResponse,
@@ -158,6 +159,7 @@ export function studioApi(t: Transport) {
     useInstalledStudio: (version: string) => send<unknown>("POST", `${S}/version-notice/update`, { version }),
     busy: () => get<BusyState>(`${S}/busy`),
     stopBusy: () => send<{ stopped: string[] }>("POST", `${S}/busy/stop`),
+    editorLog: () => get<EditorLogTail>(`${S}/editor/log`),
     editor: (op: "start" | "stop" | "restart" | "rebuild", body?: EditorOpBody) => send<Record<string, unknown>>("POST", `/v1/editor/${op}`, body),
     /** A person cancels a held editor operation (feature "editor.consent"). */
     denyDisruption: (id: string, by: string) => send<unknown>("POST", `/v1/disruptions/${encodeURIComponent(id)}/deny`, { by }),

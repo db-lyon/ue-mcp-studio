@@ -312,6 +312,14 @@ main.parked { position: absolute; inset: 0; visibility: hidden; pointer-events: 
 .editor-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .editor-banner-text { flex: 1 1 220px; min-width: 0; }
 .editor-banner .elapsed { margin-left: 10px; font-variant-numeric: tabular-nums; }
+/* Log under a start: a toggle on its own line, and the log's last lines in a box that keeps its end in view. */
+.editor-log { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+button.editor-log-toggle { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; height: auto; padding: 2px 0; border: 0; background: none; color: var(--muted); font: 500 12px/1.4 var(--sans); letter-spacing: 0; }
+button.editor-log-toggle:hover:not(:disabled) { background: none; border: 0; color: var(--text); }
+.editor-log-chevron { transition: transform 0.15s; }
+.editor-log-toggle[aria-expanded="true"] .editor-log-chevron { transform: rotate(90deg); }
+pre.editor-log-lines { margin: 0; max-height: 240px; overflow: auto; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--muted); font-size: 11px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (pointer: coarse) { button.editor-log-toggle { min-height: 44px; } }
 .update-waiting { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .app > .banner.update-waiting { margin: 0 18px 10px; }
 /* An update's error keeps npm's lines as it wrote them. */

@@ -7,8 +7,8 @@
  */
 import { useBack } from "../../back";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Animated, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
-import { editorBanner, editorChip, editorSteps, stepFailed, type EditorBannerState } from "@ue-mcp-studio/client-core";
+import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ScrollViewInstance } from "react-native";
+import { EDITOR_LOG_EMPTY, EDITOR_LOG_POLL_MS, editorBanner, editorChip, editorSteps, stepFailed, type EditorBannerState } from "@ue-mcp-studio/client-core";
 import { Button, T, font, useInsets, useTheme } from "../../ui";
 import { Spinner } from "../../ui/Spinner";
 import { monoFont, warnBanner } from "../../ui/type";
@@ -94,6 +94,50 @@ function BannerView({ b, still }: { b: Banner & { state: EditorBannerState }; st
       <View style={s.text}>{body}</View>
       {action}
       {state.kind === "busy" && b.error ? <T tone="dim">{b.error}</T> : null}
+      {state.kind === "operation" ? <EditorLog /> : null}
+    </View>
+  );
+}
+
+/**
+ * Log under a start, restart or rebuild (`.editor-log`): closed, a toggle;
+ * open, the last lines of the editor's own log, read again every two seconds
+ * while open (#549). Loading until the first read lands.
+ */
+export function EditorLog() {
+  const t = useTheme();
+  const { api } = useProjectNav();
+  const [open, setOpen] = useState(false);
+  const [log, setLog] = useState<{ lines: string[] } | { error: string } | null>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    const read = () => api.editorLog().then((r) => live && setLog({ lines: r.lines }), (e: Error) => live && setLog({ error: e.message }));
+    void read();
+    const timer = setInterval(read, EDITOR_LOG_POLL_MS);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [open, api]);
+  return (
+    <View style={{ flexBasis: "100%", flexGrow: 1, minWidth: 0, gap: 6 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Log" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={{ alignSelf: "flex-start", minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <Text style={[font(t, "sans", 500, 12, 1.4), { color: t.c.muted, transform: [{ rotate: open ? "90deg" : "0deg" }] }]}>{"›"}</Text>
+        <Text style={[font(t, "sans", 500, 12, 1.4), { color: t.c.muted }]}>Log</Text>
+      </Pressable>
+      {!open ? null : log === null ? (
+        <T tone="dim" accessibilityRole="text">Loading</T>
+      ) : "error" in log ? (
+        <T tone="bad">{log.error}</T>
+      ) : log.lines.length === 0 ? (
+        <T tone="dim">{EDITOR_LOG_EMPTY}</T>
+      ) : (
+        <ScrollView ref={scroll} accessibilityLabel="Editor log" onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })} style={{ maxHeight: 240, borderWidth: 1, borderColor: t.c.line, borderRadius: t.radius, backgroundColor: t.c.bg }} contentContainerStyle={{ paddingVertical: 8, paddingHorizontal: 10 }}>
+          <Text selectable style={[monoFont(t), { fontSize: 11, lineHeight: 16, color: t.c.muted }]}>{log.lines.join("\n")}</Text>
+        </ScrollView>
+      )}
     </View>
   );
 }

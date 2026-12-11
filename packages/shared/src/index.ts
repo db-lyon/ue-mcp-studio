@@ -757,6 +757,15 @@ export interface BusyState {
   failure?: EditorOperationFailure;
 }
 
+/** GET /v1/ext/studio/editor/log: the last lines of the editor's own log. No lines while it has none yet. */
+export interface EditorLogTail {
+  /** The log file read, or null when the project has none. */
+  path: string | null;
+  lines: string[];
+  /** When the file was last written, as ISO time. */
+  modifiedAt: string | null;
+}
+
 /** POST /v1/ext/studio/window: open Studio's own window for this project. */
 export interface WindowRequest {
   /** The editor process the window follows. The connected editor's when not given. */

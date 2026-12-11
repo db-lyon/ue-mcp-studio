@@ -9,6 +9,11 @@ import type { BusyCall, BusyState, EditorOperation, EditorOperationFailure } fro
 /** A call shorter than this is the editor working normally, not busy. */
 export const BUSY_AFTER_MS = 1000;
 
+/** How often an open editor log is read again while the editor starts. */
+export const EDITOR_LOG_POLL_MS = 2000;
+/** An open editor log before Unreal has written any of it. */
+export const EDITOR_LOG_EMPTY = "Nothing in the editor's log yet.";
+
 export type EditorOp = EditorOperation["op"];
 export const EDITOR_OPS: readonly EditorOp[] = ["start", "stop", "restart", "rebuild"];
 

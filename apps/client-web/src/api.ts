@@ -15,6 +15,7 @@ import type {
   AssetRef,
   AssetResolveResponse,
   BusyState,
+  EditorLogTail,
   DialogAnswer,
   DialogsState,
   FeedbackReport,
@@ -330,6 +331,7 @@ export const api = {
   searchMentions: (request: MentionSearchRequest, signal?: AbortSignal) => call<MentionSearchResponse>("POST", "/v1/ext/studio/mentions/search", request, signal),
   openAsset: (path: string) => call<AssetOpenResponse>("POST", "/v1/ext/studio/assets/open", { path }),
   stopBusy: () => call<{ stopped: string[] }>("POST", "/v1/ext/studio/busy/stop"),
+  editorLog: () => call<EditorLogTail>("GET", "/v1/ext/studio/editor/log"),
   native: () => call<unknown>("GET", "/v1/ext/studio/native").then(nativeOf),
   nativePreview: (convention: Convention) => call<NativePreview>("GET", `/v1/ext/studio/native/preview?convention=${encodeURIComponent(convention)}`),
   /** A project file for the file viewer; from: the viewed file a relative path is resolved against. */
