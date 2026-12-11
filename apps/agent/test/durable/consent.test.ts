@@ -161,6 +161,17 @@ describe("editor consent on the durable runtime", () => {
       if (c === "level") await gate;
       return calls(c, a, args);
     }) as never;
+    // The steer reaches the harness through an async call. The editor call is released only once the harness has
+    // taken the note, so the model reads it with that call's result however slowly the call travelled.
+    const client = (rig.runner as unknown as { durable: { client: { call(m: string, a: Record<string, unknown>, t?: number): Promise<unknown> } } }).durable.client;
+    const call = client.call.bind(client);
+    let noteTaken!: () => void;
+    const taken = new Promise<void>((r) => (noteTaken = r));
+    client.call = async (m, a, t) => {
+      const out = await call(m, a, t);
+      if (m === "submit" && a.requestId === "disruption:r-7") noteTaken();
+      return out;
+    };
     const s = rig.store.create("t");
     await rig.runner.send(s.id, "play");
     await until(() => seen.some((x) => x.c === "level"), 30_000, "the editor call");
@@ -168,7 +179,7 @@ describe("editor consent on the durable runtime", () => {
       id: "r-7", op: "rebuild", action: "POST /v1/editor/rebuild", requester: { id: "http:the user in Studio", label: "the user in Studio" },
       state: "pending", createdAt: "", expiresAt: "", answers: [], self: { attestationRequired: false, attested: null, inflight: [] },
     });
-    await new Promise((r) => setTimeout(r, 300));
+    await taken;
     release();
     await until(() => seen.some((x) => x.a === "disruption_vote"), 30_000, "the vote");
     const vote = seen.find((x) => x.a === "disruption_vote");
