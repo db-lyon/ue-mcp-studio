@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { App } from "./App";
 import { appSlot, type HostState, type IdeInfo, type Newest, type OpenIde } from "./native";
 import type { MachineProject, MachineReport } from "./model";
-import { resetIdes, resetReports, resetWork, WATCH_UPDATE } from "./actions";
+import { resetIdes, resetReports, resetUpdateAll, resetWork, WATCH_UPDATE } from "./actions";
 
 const STATE: HostState = {
   mode: "app", version: "0.1.35", node: { found: true, version: "v22.11.0", ok: true, min: "22.19" }, winget: true, channel: "latest",
@@ -72,6 +72,7 @@ async function projectRows(): Promise<HTMLElement[]> {
 afterEach(() => {
   cleanup();
   resetWork();
+  resetUpdateAll();
   resetIdes();
   resetReports();
   delete appSlot().ue;
@@ -536,6 +537,56 @@ describe("the UE-MCP app's Projects", () => {
     await waitFor(() => expect(h.projectfiles).toHaveBeenCalledWith({ uproject: withStudio.uproject }));
     await within(rows[0]).findByText("The project files are generated");
     await waitFor(() => expect(h.openide).toHaveBeenLastCalledWith({ key: withStudio.key, uproject: withStudio.uproject, ide: "vs:afb8a0c3" }));
+  });
+
+  it("Update all lists who is behind on what, then updates each project in turn and reports each (#363)", async () => {
+    const every = WATCH_UPDATE.everyMs;
+    WATCH_UPDATE.everyMs = 20;
+    try {
+      const h = fakeHost();
+      let studioDone = false;
+      let bridgeDone = false;
+      const now = () => [studioDone ? { ...withStudio, extensions: { studio: "0.1.35" }, ueMcp: { ...withStudio.ueMcp, bridge: { version: "1.4.14", kind: "binary" as const } }, plugins: [{ name: "UE_MCP_Studio", version: "0.1.8" }] } : withStudio, bridgeDone ? { ...bare, ueMcp: { ...bare.ueMcp, bridge: { version: "1.4.14", kind: "binary" as const } } } : bare];
+      h.report.mockImplementation(async () => ({ ok: true, report: JSON.stringify({ version: 1, ueMcp: "1.4.13", daemonDir: "D", projects: now(), daemons: [] }) }));
+      h.openstudio.mockImplementation(async () => ((studioDone = true), { ok: true }));
+      h.updatebridge.mockImplementation(async () => ((bridgeDone = true), { ok: true, job: 7 }));
+      render(<App />);
+      await projectRows();
+      const card = (await waitFor(() => document.querySelector<HTMLElement>(".app-update-all")!)) as HTMLElement;
+      expect(within(card).getByText("2 projects are behind")).toBeTruthy();
+      const cells = [...card.querySelectorAll("tbody tr")].map((r) => [...r.querySelectorAll("td")].map((c) => c.textContent));
+      expect(cells).toEqual([["ue_mcp", "1.4.13 to 1.4.14", "0.1.34 to 0.1.35", "current"], ["ue_mcp", "1.4.13 to 1.4.14", "-", "-"]]);
+      fireEvent.click(within(card).getByRole("button", { name: "Update all 2" }));
+      await waitFor(() => expect(card.querySelectorAll(".pill.ok").length).toBe(2), { timeout: 4000 });
+      expect(h.openstudio).toHaveBeenCalledWith({ key: withStudio.key, uproject: withStudio.uproject, location: "#/settings/general" });
+      expect(h.updatebridge).toHaveBeenCalledWith({ uproject: bare.uproject, version: "1.4.14" });
+      expect(h.openstudio.mock.invocationCallOrder[0]).toBeLessThan(h.updatebridge.mock.invocationCallOrder[0]);
+      expect([...card.querySelectorAll("tbody tr td:last-child")].map((c) => c.textContent)).toEqual(["DoneUpdated.", "DoneUpdated."]);
+    } finally {
+      WATCH_UPDATE.everyMs = every;
+    }
+  });
+
+  it("Update all skips a project without Studio while Unreal has it open, and says why", async () => {
+    const open = { ...bare, editor: { running: true, pids: [42] } };
+    const h = fakeHost({ reports: [[open]] });
+    render(<App />);
+    await projectRows();
+    const card = (await waitFor(() => document.querySelector<HTMLElement>(".app-update-all")!)) as HTMLElement;
+    fireEvent.click(within(card).getByRole("button", { name: "Update" }));
+    await within(card).findByText("Skipped");
+    expect(within(card).getByText(/Close ue_mcp in Unreal, then update it/)).toBeTruthy();
+    expect(h.updatebridge).not.toHaveBeenCalled();
+    fireEvent.click(within(card).getByRole("button", { name: "Dismiss" }));
+    expect(within(card).queryByText("Skipped")).toBeNull();
+  });
+
+  it("shows no Updates card while the newest releases are unknown", async () => {
+    const h = fakeHost();
+    h.newest.mockImplementation(() => new Promise(() => {}));
+    render(<App />);
+    await projectRows();
+    expect(document.querySelector(".app-update-all")).toBeNull();
   });
 
   it("keeps the channel and UE-MCP's own update in Settings", async () => {
