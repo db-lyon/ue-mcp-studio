@@ -19,6 +19,10 @@ import type {
   ApprovalDecision,
   ChatExport,
   ChatExportFormat,
+  BackupState,
+  BackupUpdate,
+  ImportResult,
+  SessionBundle,
   AssetOpenResponse,
   FileReadResponse,
   AssetRef,
@@ -307,6 +311,12 @@ export const api = {
   /** Summarise the conversation to free context; the transcript stays whole. */
   retry: (id: string) => call<{ sessionId: string }>("POST", `/v1/ext/studio/sessions/${encodeURIComponent(id)}/retry`),
   compact: (id: string, instructions?: string) => call<{ sessionId: string }>("POST", `/v1/ext/studio/sessions/${encodeURIComponent(id)}/compact`, instructions ? { instructions } : {}),
+  /** Every session in one portable file, and reading one back (#345). */
+  sessionsBackup: () => call<SessionBundle>("GET", "/v1/ext/studio/sessions/backup"),
+  importSessions: (bundle: unknown) => call<ImportResult>("POST", "/v1/ext/studio/sessions/import", { bundle }),
+  backups: () => call<BackupState>("GET", "/v1/ext/studio/backups"),
+  setBackups: (u: BackupUpdate) => call<BackupState>("PUT", "/v1/ext/studio/backups", u),
+  runBackup: () => call<BackupState>("POST", "/v1/ext/studio/backups/run"),
   /** A chat as Markdown or JSON, secrets redacted (#22). */
   exportSession: (id: string, format: ChatExportFormat, stripFiles: boolean) =>
     call<ChatExport>("GET", `/v1/ext/studio/sessions/${encodeURIComponent(id)}/export?format=${format}${stripFiles ? "&files=strip" : ""}`),

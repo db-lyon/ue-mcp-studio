@@ -16,6 +16,7 @@ import { Message } from "./GeneralSection";
 import { RemoteReadOnly } from "../../views/settings/RemoteReadOnly";
 import { PathText } from "./NativePanel";
 import { useSettingsApi } from "./hooks";
+import { SessionsBackupCard } from "./SessionsBackupCard";
 import { EditorConsent, useEditorConsent } from "../editor/EditorConsent";
 
 type RebuildState = "idle" | "confirm" | "running" | "held";
@@ -224,6 +225,8 @@ export function ProjectSection({ onSection }: { onSection: (s: SettingsSection) 
           ))}
         </Card>
       ) : null}
+
+      <SessionsBackupCard />
 
       {/* .advanced: 12px more above it. */}
       <View accessibilityLabel="Advanced" style={{ marginTop: 12 }}>

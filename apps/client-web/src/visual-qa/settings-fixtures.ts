@@ -227,6 +227,12 @@ export const SETTINGS_SCENARIOS: Record<string, Scenario> = {
     scroll: "details.advanced",
     focus: ".yaml-editor textarea",
   }),
+  "settings-project-sessions": page("Project's Sessions card: where sessions are kept, Export all and Import, and automatic backups to a folder with the last run", "project", {
+    get: (p) => (p === "/v1/ext/studio/backups"
+      ? { settings: { folder: "D:\\Backups\\Studio", keep: 10, everyHours: 24 }, lastAt: "2026-12-10T22:00:00Z", lastFile: "studio-sessions-studioe2e-2026-12-10T22-00-00Z.json", lastError: null, sessionsDir: "C:\\Projects\\StudioE2E\\Saved\\UE_MCP_Studio\\sessions", count: 14 }
+      : undefined),
+    scroll: ".sessions-backup",
+  }),
   "settings-general": page("General: themes and updates", "general"),
   "settings-experiments": page("Experiments: the Playtest Hub switch, off", "experiments"),
   "settings-experiments-on": page("Experiments with the Playtest Hub switched on", "experiments", { settings: { experiments: { playtestHub: true } } }),

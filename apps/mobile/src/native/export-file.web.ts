@@ -15,6 +15,13 @@ export async function saveToFolder(fileName: string, mimeType: string, text: str
   return "Downloads";
 }
 
+const picks = globalThis as { __studioPickFile?: { name: string; text: string } | null };
+
+/** Tests set globalThis.__studioPickFile to the file the picker returns. */
+export async function pickTextFile(): Promise<{ name: string; text: string } | null> {
+  return picks.__studioPickFile ?? null;
+}
+
 export async function shareText(fileName: string, text: string): Promise<void> {
   (g.__studioExports ??= []).push({ fileName, mimeType: "text/plain", text, via: "share" });
 }

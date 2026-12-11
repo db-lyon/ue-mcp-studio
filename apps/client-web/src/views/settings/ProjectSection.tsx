@@ -10,6 +10,7 @@ import { Card, Opt, tokens, useMessage } from "./controls";
 import { Path } from "./NativePanel";
 import { problemCopy, readRebuild } from "@ue-mcp-studio/client-core";
 import { RemoteReadOnly } from "./RemoteReadOnly";
+import { SessionsBackupCard } from "./SessionsBackupCard";
 import { EditorConsent, useEditorConsent } from "../EditorConsent";
 
 type RebuildState = "idle" | "confirm" | "running" | "held";
@@ -187,6 +188,8 @@ export function ProjectSection({ onSection }: { onSection: (s: SettingsSection) 
           </dl>
         </Card>
       )}
+
+      <SessionsBackupCard />
 
       <details className="card advanced">
         <summary className="muted small">Advanced: ue-mcp.yml</summary>
