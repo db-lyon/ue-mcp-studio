@@ -7,7 +7,7 @@ import { JobOutput } from "./NodeCard";
 import { useBusy } from "./busy";
 import { Busy } from "./BusyLabel";
 import { Unverified } from "./Unverified";
-import { installing, projectActions, useIdes, useInstallReport, useWorks, workTitle, type Work } from "./actions";
+import { dismissUpdateAll, installing, projectActions, updateAll, useIdes, useInstallReport, useUpdateAll, useWorks, workTitle, type UpdateAllEntry, type Work } from "./actions";
 
 /** A filter appears once the list is long enough to need one. */
 const FILTER_FROM = 7;
@@ -82,6 +82,7 @@ export function ProjectsView({ m, onOpen }: { m: Machine; onOpen: (key: string) 
           <button className="primary" disabled={addBusy} onClick={() => void add()}>{addBusy ? <Busy>Adding</Busy> : "Add project"}</button>
         </div>
       )}
+      <UpdateAllCard m={m} projects={projects} busy={installing(works)} />
       {projects.length > 0 && shown.length === 0 && <p className="muted app-none">No project matches "{query}".</p>}
       <ul className="app-list">
         {shown.map((p) => (
@@ -90,6 +91,70 @@ export function ProjectsView({ m, onOpen }: { m: Machine; onOpen: (key: string) 
       </ul>
       <HiddenProjects m={m} />
     </section>
+  );
+}
+
+const ENTRY_LABEL: Record<UpdateAllEntry["state"], string> = { waiting: "Waiting", running: "Updating", done: "Done", failed: "Not updated", skipped: "Skipped" };
+const ENTRY_TONE: Record<UpdateAllEntry["state"], string> = { waiting: "dim", running: "dim", done: "ok", failed: "bad", skipped: "warn" };
+
+/**
+ * Update all (#363): which projects are behind on the bridge plugin, Studio
+ * and the editor plugin, in one table, and one button that updates each in
+ * turn. Shown only once this session's read and the newest releases are in,
+ * so nothing is called behind or current before it is known.
+ */
+function UpdateAllCard({ m, projects, busy }: { m: Machine; projects: MachineProject[]; busy: boolean }) {
+  const run = useUpdateAll();
+  if (!m.verified || !m.newest) return null;
+  const behind = projects.map((p) => ({ p, u: updatesOf(p, m.newest) })).filter((x) => x.u?.waiting.length);
+  if (!behind.length && !run) return null;
+  const entryOf = (key: string) => run?.entries.find((e) => e.key === key);
+  const cell = (u: ReturnType<typeof updatesOf>, part: string) => {
+    const x = u?.parts.find((y) => y.part === part);
+    if (!x) return <span className="dim">-</span>;
+    return x.available ? <span className="mono">{x.installed} to {x.latest}</span> : <span className="dim">current</span>;
+  };
+  const rows = run ? run.entries.map((e) => ({ e, p: projects.find((p) => p.key === e.key) })) : behind.map(({ p }) => ({ e: undefined, p }));
+  return (
+    <div className="app-card app-update-all">
+      <div className="app-card-head">
+        <h2>Updates</h2>
+        <span className="dim small">{run?.running ? "One project at a time" : behind.length === 1 ? "1 project is behind" : `${behind.length} projects are behind`}</span>
+        <span className="spacer" />
+        {run && !run.running ? <button className="ghost small" onClick={dismissUpdateAll}>Dismiss</button> : null}
+        {behind.length > 0 && (
+          <button className="primary" disabled={busy || !!run?.running} onClick={() => void updateAll(projects, m)}>
+            {run?.running ? <Busy>Updating all</Busy> : behind.length === 1 ? "Update" : `Update all ${behind.length}`}
+          </button>
+        )}
+      </div>
+      <table className="app-table">
+        <thead>
+          <tr><th>Project</th><th>Bridge plugin</th><th>Studio</th><th>Editor plugin</th>{run ? <th>Result</th> : null}</tr>
+        </thead>
+        <tbody>
+          {rows.map(({ e, p }) => {
+            const u = p ? updatesOf(p, m.newest) : null;
+            const key = e?.key ?? p!.key;
+            return (
+              <tr key={key}>
+                <td>{e?.name ?? p!.name}</td>
+                <td>{cell(u, "bridge")}</td>
+                <td>{cell(u, "studio")}</td>
+                <td>{cell(u, "plugin")}</td>
+                {run ? (
+                  <td>
+                    {entryOf(key)?.state === "running" ? <Busy>{ENTRY_LABEL.running}</Busy> : <span className={`pill ${ENTRY_TONE[entryOf(key)!.state]}`}>{ENTRY_LABEL[entryOf(key)!.state]}</span>}
+                    {entryOf(key)?.note && entryOf(key)?.state !== "running" ? <div className="dim small">{entryOf(key)!.note}</div> : null}
+                  </td>
+                ) : null}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {!run && <p className="dim small app-card-line">A project with Studio updates in its own Studio, which waits for running turns. One without Studio runs ue-mcp update, after Unreal has closed it.</p>}
+    </div>
   );
 }
 

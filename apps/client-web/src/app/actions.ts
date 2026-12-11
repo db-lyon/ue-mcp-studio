@@ -317,6 +317,80 @@ export function projectActions(p: MachineProject, m: Machine, current: Work | nu
   };
 }
 
+/** One project's place in Update all (#363). */
+export interface UpdateAllEntry {
+  key: string;
+  name: string;
+  state: "waiting" | "running" | "done" | "failed" | "skipped";
+  note?: string;
+}
+
+export interface UpdateAllRun {
+  running: boolean;
+  entries: UpdateAllEntry[];
+}
+
+let updateAllRun: UpdateAllRun | null = null;
+const runListeners = new Set<() => void>();
+const publishRun = (r: UpdateAllRun | null) => {
+  updateAllRun = r;
+  runListeners.forEach((l) => l());
+};
+
+export function useUpdateAll(): UpdateAllRun | null {
+  return useSyncExternalStore((l) => (runListeners.add(l), () => void runListeners.delete(l)), () => updateAllRun);
+}
+
+export function resetUpdateAll(): void {
+  updateAllRun = null;
+}
+
+export const dismissUpdateAll = (): void => publishRun(null);
+
+/**
+ * Update all (#363): each project with an update, one at a time, the way its
+ * own Update does it. A project with Studio updates in its own Studio, which
+ * waits for running turns and asks the sessions using the editor; the next
+ * project starts once this one's versions change or the watch gives up. A
+ * project without Studio runs ue-mcp update --apply-only, and is skipped
+ * while Unreal has it open, since the bridge cannot be replaced then.
+ */
+export async function updateAll(projects: MachineProject[], m: Machine): Promise<void> {
+  if (updateAllRun?.running) return;
+  const queue = projects.filter((p) => updatesOf(p, m.newest)?.waiting.length);
+  let entries: UpdateAllEntry[] = queue.map((p) => ({ key: p.key, name: p.name, state: "waiting" }));
+  const mark = (key: string, e: Partial<UpdateAllEntry>, running = true) => {
+    entries = entries.map((x) => (x.key === key ? { ...x, ...e } : x));
+    publishRun({ running, entries });
+  };
+  publishRun({ running: true, entries });
+  let report = m.report;
+  for (const p of queue) {
+    // The list may have moved on while earlier projects updated: act on what it says now.
+    const now = report?.projects.find((x) => x.key === p.key) ?? p;
+    const u = updatesOf(now, m.newest);
+    if (!u?.via) {
+      mark(p.key, { state: "done", note: "Already up to date." });
+      continue;
+    }
+    if (u.via === "ue-mcp" && now.editor.running) {
+      mark(p.key, { state: "skipped", note: `Close ${now.name} in Unreal, then update it: the bridge plugin cannot be replaced while the editor has it loaded.` });
+      continue;
+    }
+    mark(p.key, { state: "running", note: u.via === "studio" ? `Updating in ${now.name}'s Studio` : "Running ue-mcp update" });
+    const before = installedKey(now);
+    await projectActions(now, m, null).update();
+    const w = works[p.key];
+    report = (await m.refresh()) ?? report;
+    const after = report?.projects.find((x) => x.key === p.key);
+    if (w?.error) mark(p.key, { state: "failed", note: w.error });
+    else if (w?.job && !w.job.ok) mark(p.key, { state: "failed", note: w.job.error ?? "The update failed. Open the project to see its output." });
+    else if (after && installedKey(after) !== before) mark(p.key, { state: "done", note: updatesOf(after, m.newest)?.waiting.length ? "Partly updated. Open the project to see what is left." : "Updated." });
+    else mark(p.key, { state: "failed", note: u.via === "studio" ? `${now.name}'s versions did not change. Its Studio may still be updating or waiting for you; open it to see.` : "The versions did not change." });
+  }
+  publishRun({ running: false, entries });
+}
+
 /**
  * Studio runs the update in its own window, out of this app's sight, so the
  * list is read again every few seconds until the project's versions change
