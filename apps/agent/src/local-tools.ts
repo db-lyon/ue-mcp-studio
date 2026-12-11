@@ -150,10 +150,65 @@ export class OutputTail {
   }
 }
 
+/** One process as Windows lists it: its id, its parent's id, and when it started (ms since epoch). */
+export interface ProcessRow {
+  pid: number;
+  ppid: number;
+  started: number;
+}
+
+/**
+ * The command's process tree: the root and, below it, every process whose
+ * parent is in the tree and which started after that parent. Windows keeps a
+ * dead parent's id on its children, and reuses ids, so an unrelated process
+ * whose parent once had the shell's id names it as parent too; `taskkill /T`
+ * took those down (#417). One that started before its supposed parent cannot
+ * be its child.
+ */
+export function processTree(rows: readonly ProcessRow[], root: number): number[] {
+  const byPid = new Map(rows.map((r) => [r.pid, r]));
+  if (!byPid.has(root)) return [root];
+  const tree = [root];
+  for (let i = 0; i < tree.length; i++) {
+    const parent = byPid.get(tree[i])!;
+    for (const r of rows) {
+      if (r.ppid === parent.pid && r.pid !== parent.pid && r.started >= parent.started && !tree.includes(r.pid)) tree.push(r.pid);
+    }
+  }
+  return tree;
+}
+
+/** Every process on this computer with its parent and start time, or null when Windows does not answer. */
+function windowsProcesses(): Promise<ProcessRow[] | null> {
+  return new Promise((resolve) => {
+    const script = "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }";
+    let out = "";
+    const ps = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+    const timer = setTimeout(() => ps.kill(), 15_000);
+    ps.stdout?.setEncoding("utf-8").on("data", (d: string) => (out += d));
+    ps.once("error", () => {
+      clearTimeout(timer);
+      resolve(null);
+    });
+    ps.once("close", () => {
+      clearTimeout(timer);
+      const rows = out.split(/\r?\n/).map((l) => l.trim().split(/\s+/).map(Number)).filter((p) => p.length === 3 && p.every(Number.isFinite)).map(([pid, ppid, started]) => ({ pid, ppid, started }));
+      resolve(rows.length ? rows : null);
+    });
+  });
+}
+
 function killTree(child: ChildProcess): void {
-  if (child.pid === undefined || child.exitCode !== null) return;
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
   if (process.platform === "win32") {
-    spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }).on("error", () => child.kill());
+    // The root's id is ours while the child has not exited: Node holds its handle, so Windows cannot reuse it.
+    const root = child.pid;
+    void windowsProcesses().then((rows) => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      const pids = rows ? processTree(rows, root) : [root];
+      const args = pids.flatMap((p) => ["/pid", String(p)]);
+      spawn("taskkill", [...args, "/F"], { windowsHide: true, stdio: "ignore" }).on("error", () => child.kill());
+    });
   } else {
     try {
       process.kill(-child.pid, "SIGKILL");
