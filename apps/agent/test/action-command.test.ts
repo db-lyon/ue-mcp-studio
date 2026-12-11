@@ -209,7 +209,8 @@ describe("a /action in a session", () => {
     await first;
     await runner.action(s.id, { category: "editor", method: "restart_editor", args: {} });
     expect(published.filter((p) => p.type === "approval.requested")).toHaveLength(1);
-    expect(calls).toHaveLength(2);
+    // The reads after a change (dirty packages, the open map) are not the action.
+    expect(calls.filter((c) => c.action === "restart_editor")).toHaveLength(2);
   });
 
   it("marks a failed action as an error and cuts a long answer in the note", async () => {

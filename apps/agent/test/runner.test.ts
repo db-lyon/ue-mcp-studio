@@ -6,7 +6,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { ActionResult, EditorStatus } from "ue-mcp/daemon";
-import { AgentRunner, withReviewNote } from "../src/runner.js";
+import { AgentRunner, levelLine, parseLevel, withReviewNote } from "../src/runner.js";
 import { BusyTracker } from "../src/busy.js";
 import { SessionStore } from "../src/sessions.js";
 import { SettingsStore } from "../src/settings.js";
@@ -1882,6 +1882,22 @@ describe("instruction files that join as the agent works", () => {
     const texts = results.map((r) => JSON.stringify(r.content));
     expect(texts[0]).toContain("Instructions from Source/Game/CLAUDE.md apply to this work in Source/Game");
     expect(texts[1]).not.toContain("Instructions from Source/Game/CLAUDE.md");
+  });
+});
+
+describe("the map in the crash note (#159)", () => {
+  it("reads the map package from level(get_current)", () => {
+    expect(parseLevel(JSON.stringify({ levelName: "L_Playtest", levelPath: "/Game/Maps/L_Playtest.L_Playtest", mapPackagePath: "/Game/Maps/L_Playtest" }))).toBe("/Game/Maps/L_Playtest");
+    expect(parseLevel(JSON.stringify({ levelPath: "/Game/Maps/L_A.L_A" }))).toBe("/Game/Maps/L_A");
+    expect(parseLevel(JSON.stringify({ success: false }))).toBeNull();
+    expect(parseLevel("not json")).toBeNull();
+  });
+
+  it("names the map the turn was in when the editor came back on another, and nothing when it is the same", () => {
+    expect(levelLine("/Game/Maps/L_Playtest", "/Game/Maps/L_Default")).toMatch(/had \/Game\/Maps\/L_Playtest open; it came back on \/Game\/Maps\/L_Default\. Open \/Game\/Maps\/L_Playtest with level\(load\)/);
+    expect(levelLine("/Game/Maps/L_Playtest", null)).toMatch(/may have come back on another map/);
+    expect(levelLine("/Game/Maps/L_Playtest", "/Game/Maps/L_Playtest")).toBe("");
+    expect(levelLine(null, "/Game/Maps/L_Default")).toBe("");
   });
 });
 
