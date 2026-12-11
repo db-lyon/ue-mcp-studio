@@ -36,8 +36,28 @@ export function durableRouteOf(route: ModelRoute, vendor: VendorId): DurableRout
 // until each has passed the kill tests and a live turn on its own credential.
 export const DURABLE_DEFAULT_ON: readonly DurableRoute[] = ["claude", "key:anthropic"];
 
+/**
+ * The oldest Node the durable runtime runs on: its harness uses Node's
+ * built-in node:sqlite, and Pi Durable declares engines.node >=22.19.0. The
+ * harness runs on the daemon's own Node, so on an older one every route stays
+ * on Studio's loop (#552).
+ */
+export const DURABLE_NODE_MIN = "22.19.0";
+
+/** Why the durable runtime cannot run on this Node, or null when it can. */
+export function durableBlocked(version: string = process.versions.node): string | null {
+  const [a = 0, b = 0] = version.replace(/^v/, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const [ma, mb] = DURABLE_NODE_MIN.split(".").map(Number);
+  return a > ma || (a === ma && b >= mb) ? null : `Node.js ${version} is older than ${DURABLE_NODE_MIN}, which the durable runtime needs; replies run on Studio's own loop until Node.js is updated.`;
+}
+
 export class DurableSetting {
-  constructor(private readonly dir: string, private readonly defaults: readonly DurableRoute[] = DURABLE_DEFAULT_ON) {}
+  constructor(private readonly dir: string, private readonly defaults: readonly DurableRoute[] = DURABLE_DEFAULT_ON, private readonly nodeVersion: string = process.versions.node) {}
+
+  /** Why no route can run durably on this machine, or null. */
+  blocked(): string | null {
+    return durableBlocked(this.nodeVersion);
+  }
 
   private get file(): string {
     return path.join(this.dir, "durable-routes.json");
@@ -65,7 +85,7 @@ export class DurableSetting {
   }
 
   on(route: DurableRoute | null): boolean {
-    return !!route && this.read()[route] === true;
+    return !!route && this.blocked() === null && this.read()[route] === true;
   }
 
   /** Switch a route on or off for the project. Back to its default, the file forgets it, so a later default applies. */
@@ -151,7 +171,7 @@ export function registerDurableRoutes(api: DaemonExtensionApi, o: { setting: Dur
       return { status: 503, body: { error: e instanceof Error ? e.message : String(e) } };
     }
   });
-  api.route("GET", "/runtime", () => ({ body: { durable: o.setting.read(), routes: DURABLE_ROUTES, defaults: o.setting.defaultsOn(), harness: o.harness() } }));
+  api.route("GET", "/runtime", () => ({ body: { durable: o.setting.read(), routes: DURABLE_ROUTES, defaults: o.setting.defaultsOn(), harness: o.harness(), blocked: o.setting.blocked() } }));
   // What the background runtime is doing: live tasks (running, waiting, asleep or blocked), queued messages, recent reports.
   api.route("GET", "/runtime/inspect", async () => {
     if (!o.inspect) return { status: 404, body: { error: "This Studio cannot inspect its runtime." } };

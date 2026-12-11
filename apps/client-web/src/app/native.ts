@@ -7,7 +7,7 @@
 export interface HostState {
   mode: "app" | "setup";
   version: string;
-  node: { found: boolean; version: string; ok: boolean; min: number };
+  node: { found: boolean; version: string; ok: boolean; min: string };
   winget: boolean;
   channel: "latest" | "beta";
   installDir: string;

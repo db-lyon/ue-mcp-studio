@@ -304,6 +304,8 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
   const stepHost = api as unknown as FlowStepHost;
   // The durable runtime, per route: on by default for the routes in DURABLE_DEFAULT_ON, each can be turned off (durable/routes.ts).
   const durableSetting = new DurableSetting(api.dataDir);
+  const nodeTooOld = durableSetting.blocked();
+  if (nodeTooOld) api.log.warn(nodeTooOld);
   const durableRoute = () => {
     const r = durableRouteOf(route(), settings.provider());
     return durableSetting.on(r) ? r : null;
