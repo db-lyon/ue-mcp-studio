@@ -525,6 +525,21 @@ function inAskMode(): SessionDetail {
   };
 }
 
+/** Search on Fab (#25): the agent suggests a marketplace search, shown as a card that links to fab.com. */
+function withFabSearch(): SessionDetail {
+  const d = detail("Rocks for the canyon", []);
+  const url = "https://www.fab.com/search?q=stylized+canyon+rocks&listing_types=3d-model&asset_formats=unreal-engine&is_free=1";
+  return {
+    ...d,
+    transcript: [
+      { kind: "user", text: "I need rocks for the canyon level. Is there anything free on Fab?", at: ago(3) },
+      { kind: "tool", call: { id: "fb-1", name: "ue_mcp", input: { action: "call", category: "asset", method: "search", params: { query: "rock" } }, outcome: "done", startedAt: ago(3), endedAt: ago(3), result: "{\"assets\":[]}" } },
+      { kind: "tool", call: { id: "fb-2", name: "ue_mcp", input: { action: "call", category: "fab", method: "open_search", params: { query: "stylized canyon rocks", listingType: "3d-model", assetFormat: "unreal-engine", freeOnly: true, open: false } }, outcome: "done", startedAt: ago(2), endedAt: ago(2), result: JSON.stringify({ url, opened: false }) } },
+      { kind: "assistant", text: "The project has no rock meshes yet. Look for a free stylized rock pack that ships Nanite meshes; the search above opens on fab.com with those filters.", at: ago(2) },
+    ],
+  };
+}
+
 /** Plan mode (#21): the plan proposed and waiting, or approved and ticking off with a subagent under its step. */
 function inPlanMode(approved: boolean): SessionDetail {
   const d = detail("Ease the doors open", []);
@@ -875,6 +890,11 @@ export const SCENARIOS: Record<string, Scenario> = {
     title: "A session in Ask mode: Ask chosen in the composer, the Ask badge on the message, an edit Ask mode refused with Switch to Agent under it, and the answer from what the agent read.",
     hash: `#/chat/${SESSION_ID}`,
     session: inAskMode(),
+  },
+  "fab-search": {
+    title: "The agent suggests a Fab search: the Search on Fab card with the query and its filters, after the folded steps, and a link to fab.com's own search page.",
+    hash: `#/chat/${SESSION_ID}`,
+    session: withFabSearch(),
   },
   "changes-tab": {
     title: "The Changes tab: files grouped by session with their states, an unsaved edit, a subagent's change, a file two sessions changed, and the user's own change, with one file's diff open.",
