@@ -341,6 +341,8 @@ export const api = {
   /** Names for an @-mention; `signal` drops a search the composer no longer wants. */
   searchMentions: (request: MentionSearchRequest, signal?: AbortSignal) => call<MentionSearchResponse>("POST", "/v1/ext/studio/mentions/search", request, signal),
   openAsset: (path: string) => call<AssetOpenResponse>("POST", "/v1/ext/studio/assets/open", { path }),
+  /** Open the Blueprint editor on one node (a review finding's link, #24). */
+  focusNode: (assetPath: string, nodeId: string) => call<{ focused: boolean }>("POST", "/v1/ext/studio/blueprint/focus", { assetPath, nodeId }),
   changes: () => call<ChangesList>("GET", "/v1/ext/studio/changes"),
   changeDiff: (file: string) => call<ChangeDiff>("GET", `/v1/ext/studio/changes/diff?file=${encodeURIComponent(file)}`),
   revertPreview: (sessionId: string) => call<RevertPreview>("POST", "/v1/ext/studio/changes/revert", { sessionId }),

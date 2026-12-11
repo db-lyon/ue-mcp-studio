@@ -165,6 +165,8 @@ export function studioApi(t: Transport) {
     resolveAssets: (refs: AssetRef[], sessionId: string | null) => send<AssetResolveResponse>("POST", `${S}/assets/resolve`, sessionId ? { refs, sessionId } : { refs }),
     reportAssetMiss: (name: string, candidates: number) => send<void>("POST", `${S}/assets/missed`, { name, candidates }),
     openAsset: (path: string) => send<AssetOpenResponse>("POST", `${S}/assets/open`, { path }),
+    /** Open the Blueprint editor on one node (a review finding's link, #24). */
+    focusNode: (assetPath: string, nodeId: string) => send<{ focused: boolean }>("POST", `${S}/blueprint/focus`, { assetPath, nodeId }),
     changes: () => get<ChangesList>(`${S}/changes`),
     changeDiff: (file: string) => get<ChangeDiff>(`${S}/changes/diff?file=${enc(file)}`),
     revertPreview: (sessionId: string) => send<RevertPreview>("POST", `${S}/changes/revert`, { sessionId }),

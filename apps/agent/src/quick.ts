@@ -153,7 +153,7 @@ function focusSection(api: Pick<DaemonExtensionApi, "events" | "log" | "projectD
 }
 
 /** Point Studio at a session: a window that starts later opens on it, one that is open follows the event. */
-function focus(api: Pick<DaemonExtensionApi, "events" | "log" | "projectDir">, sessionId: string): void {
+export function focus(api: Pick<DaemonExtensionApi, "events" | "log" | "projectDir">, sessionId: string): void {
   try {
     const file = windowLocationFile(api.projectDir);
     fs.mkdirSync(path.dirname(file), { recursive: true });

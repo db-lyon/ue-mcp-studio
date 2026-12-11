@@ -98,6 +98,7 @@ import { editorLogTail } from "./editor-log.js";
 import { projectName } from "./window.js";
 import { registerQuickRoute } from "./quick.js";
 import { registerChangeRoutes } from "./changes.js";
+import { registerBlueprintReviewRoutes } from "./blueprint-review.js";
 import { AssetResolver, editorBusy, missLine, openAsset, traceName } from "./asset-links.js";
 import { MentionSearch, SUPERSEDED } from "./mentions.js";
 import type { AssetRef } from "@ue-mcp-studio/shared";
@@ -1189,6 +1190,18 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
   });
 
   registerChangeRoutes(api, store);
+  registerBlueprintReviewRoutes(api, {
+    connected: () => route() !== null,
+    // A review reads; the session starts in Ask mode so it cannot change the Blueprint (#20).
+    create: (title) => {
+      const s = store.create(title);
+      s.mode = "ask";
+      s.notes.push(modeNote("ask").replace("The user switched this session to", "This session is in"));
+      store.save(s);
+      return s;
+    },
+    send: (id, text) => runner.send(id, text),
+  });
   registerQuickRoute(api, {
     connected: () => route() !== null,
     create: (title, mode) => {

@@ -23,7 +23,7 @@ import { useTheme } from "./ThemeProvider";
 import type { Theme } from "./theme";
 
 /** What remarkReplyLinks marked: an exact asset link from the model, a token to resolve, or a project file. */
-export type LinkMark = { kind: "exact"; path: string; label: string } | { kind: "token"; token: string; code: boolean } | { kind: "file"; path: string; line?: number } | { kind: "hub"; address: string };
+export type LinkMark = { kind: "exact"; path: string; label: string } | { kind: "token"; token: string; code: boolean } | { kind: "file"; path: string; line?: number } | { kind: "hub"; address: string } | { kind: "node"; path: string; node: string };
 
 export interface MarkdownProps {
   text: string;
@@ -677,7 +677,9 @@ function inline(ctx: Ctx, n: HNode, key: number, lineStart: boolean): ReactNode 
             ? { kind: "file", path: String(p["data-file-path"]), ...(p["data-file-line"] ? { line: Number(p["data-file-line"]) } : {}) }
             : p["data-hub-address"]
               ? { kind: "hub", address: String(p["data-hub-address"]) }
-              : null;
+              : p["data-node-path"] && p["data-node-id"]
+                ? { kind: "node", path: String(p["data-node-path"]), node: String(p["data-node-id"]) }
+                : null;
       return <Text key={key}>{mark && ctx.renderMark ? ctx.renderMark(mark, children, key) : children}</Text>;
     }
     case "a": {

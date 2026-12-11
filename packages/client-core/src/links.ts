@@ -5,7 +5,7 @@
  * record on the Playtests tab, and anything else is plain text, so no client
  * ever draws a link that goes nowhere.
  */
-import { OBJECT_PATH_IN_TEXT, assetLinkTarget, classifyAssetToken } from "@ue-mcp-studio/shared";
+import { OBJECT_PATH_IN_TEXT, assetLinkTarget, classifyAssetToken, parseNodeLink } from "@ue-mcp-studio/shared";
 import { hubAddressRoute, hubHash, type HubRoute } from "./hub.js";
 
 export type LinkTarget =
@@ -15,6 +15,8 @@ export type LinkTarget =
   | { kind: "hub"; route: HubRoute }
   /** path: as written, with forward slashes; line: from a #L12 or :12 suffix. */
   | { kind: "file"; path: string; line?: number }
+  /** ue-node:<asset path>#<node>: a Blueprint node, focused in the editor (#24). */
+  | { kind: "node"; path: string; node: string }
   | { kind: "none" };
 
 const NONE: LinkTarget = { kind: "none" };
@@ -28,6 +30,8 @@ export function classifyLink(raw: string | null | undefined): LinkTarget {
   const url = (raw ?? "").trim();
   if (!url) return NONE;
   if (WEB.test(url)) return { kind: "web", url };
+  const node = parseNodeLink(url);
+  if (node) return { kind: "node", ...node };
   const hub = hubAddressRoute(url);
   if (hub) return { kind: "hub", route: hub };
   if (/^file:/i.test(url)) return fileTarget(fileUrlPath(url));
@@ -140,13 +144,15 @@ function classified(node: MdNode): MdNode[] | null {
       const props = { "data-file-path": target.path, ...(target.line ? { "data-file-line": String(target.line) } : {}) };
       return [{ type: "fileLink", data: { hName: "span", hProperties: props }, children: node.children ?? [] }];
     }
+    case "node":
+      return [{ type: "nodeLink", data: { hName: "span", hProperties: { "data-node-path": target.path, "data-node-id": target.node } }, children: node.children ?? [] }];
     case "none":
       return node.children ?? [];
   }
 }
 
 /** Node types whose text is never scanned for bare paths. */
-const OPAQUE = new Set(["code", "inlineCode", "link", "linkReference", "html", "definition", "fileLink"]);
+const OPAQUE = new Set(["code", "inlineCode", "link", "linkReference", "html", "definition", "fileLink", "nodeLink"]);
 
 /** Split one text node's value into text and asset-path spans. */
 function splitPaths(value: string, found: (token: string) => void): MdNode[] | null {
