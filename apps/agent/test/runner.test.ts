@@ -1809,6 +1809,27 @@ describe("Settings > Agent > Usage", () => {
     expect([main.model, main.effort]).toEqual(["claude-opus-5-5", "high"]);
   });
 
+  it("runs subagents on a Worker of another vendor through that vendor's own provider (#678)", async () => {
+    const mainRequests: ModelRequest[] = [];
+    const workerRequests: ModelRequest[] = [];
+    const main = fanOut(1, mainRequests);
+    const worker = fanOut(1, workerRequests);
+    const runner = new AgentRunner({
+      host,
+      store,
+      provider: () => main,
+      model: () => "claude-opus-5-5",
+      usage: () => withUsage({ subagents: "automatic" }),
+      workerRun: () => ({ model: "gpt-6", vendor: "openai", route: "chatgpt", provider: () => worker }),
+    });
+    const s = store.create();
+    await runner.send(s.id, "one part");
+    expect(mainRequests.some(isSub)).toBe(false);
+    expect(workerRequests.filter(isSub).map((r) => r.model)).toEqual(["gpt-6"]);
+    expect(mainRequests.map((r) => r.model)).toEqual(expect.arrayContaining(["claude-opus-5-5"]));
+    expect(store.get(s.id)!.status).toBe("idle");
+  });
+
   it("keeps what each agent spent in the session: the main agent and each subagent apart", async () => {
     const requests: ModelRequest[] = [];
     const runner = new AgentRunner({ host, store, provider: () => fanOut(2, requests, 1000), model: () => "claude-opus-5-5", usage: () => withUsage({ subagents: "automatic" }) });

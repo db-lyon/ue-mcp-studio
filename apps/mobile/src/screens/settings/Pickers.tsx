@@ -13,12 +13,16 @@ import { Banner, Sheet, bannerText, font, labelFont, T, useTheme } from "../../u
 import { Txt } from "./controls";
 import { useSettingsApi } from "./hooks";
 
-/** A picker that follows the main agent's choice unless one is picked. */
+/** A picker that follows the main agent's choice unless one is picked: of its vendor, or of any vendor with `anyVendor`. */
 export interface Follow<T> {
   value: T | null;
   same: string;
-  onPick: (v: T | null) => Promise<unknown>;
+  onPick: (v: T | null, vendor?: VendorId) => Promise<unknown>;
   label: string;
+  /** The chosen model's vendor, when it may be another than the main agent's. */
+  vendor?: VendorId | null;
+  /** Offer every vendor's models, not only the main agent's. */
+  anyVendor?: boolean;
 }
 
 export function useCatalog(settings: StudioSettings | null): ModelCatalog | null {
@@ -38,8 +42,9 @@ export function ModelPicker({ settings, onSettings, follow, disabled }: { settin
   const [open, setOpen] = useState(false);
   const [locked, setLocked] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const providers = follow ? (catalog?.providers ?? []).filter((p) => p.id === settings.provider && KEY_PROVIDER_IDS.includes(p.id as KeyProviderId)) : catalog?.providers ?? [];
-  const current = follow ? (follow.value === null ? null : findModel(catalog, settings.provider, follow.value)) : findModel(catalog, settings.provider, settings.model);
+  const followVendor = follow?.vendor ?? settings.provider;
+  const providers = follow ? (catalog?.providers ?? []).filter((p) => (follow.anyVendor || p.id === settings.provider) && KEY_PROVIDER_IDS.includes(p.id as KeyProviderId)) : catalog?.providers ?? [];
+  const current = follow ? (follow.value === null ? null : findModel(catalog, followVendor, follow.value)) : findModel(catalog, settings.provider, settings.model);
   const via = follow ? null : settings.route;
   const shown = follow ? (follow.value === null ? follow.same : current?.model.name ?? follow.value) : anythingConnected(settings) ? current?.model.name ?? settings.model : "Choose a model";
   const done = () => {
@@ -47,7 +52,7 @@ export function ModelPicker({ settings, onSettings, follow, disabled }: { settin
     setLocked(null);
   };
   const select = (vendor: VendorId, model: string | null) =>
-    (follow ? follow.onPick(model).then(done) : api.saveSettings({ provider: vendor, model: model! }).then((s) => (onSettings(s), done()))).catch((e: Error) => setError(e.message));
+    (follow ? follow.onPick(model, vendor).then(done) : api.saveSettings({ provider: vendor, model: model! }).then((s) => (onSettings(s), done()))).catch((e: Error) => setError(e.message));
   return (
     <>
       <Box
@@ -71,7 +76,7 @@ export function ModelPicker({ settings, onSettings, follow, disabled }: { settin
             <T style={[labelFont(t), { paddingTop: 6, paddingHorizontal: 8, paddingBottom: 4 }]}>{p.name}</T>
             {p.models.map((m) => {
               const runs = catalog ? runsVia(catalog, p, m) : null;
-              const selected = follow ? follow.value === m.id : settings.provider === p.id && settings.model === m.id;
+              const selected = follow ? follow.value === m.id && followVendor === p.id : settings.provider === p.id && settings.model === m.id;
               return (
                 <View key={m.id}>
                   <Item text={m.name} current={selected} locked={!runs} via={runs ? viaName(runs, p.name) : m.signIns.length ? "sign in" : "connect"} onPress={() => (runs ? void select(p.id, m.id) : setLocked(`${p.id}:${m.id}`))} />

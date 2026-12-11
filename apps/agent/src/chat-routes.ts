@@ -348,6 +348,14 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
   };
   /** The model a session's subagents run on: the worker model when it is of the session's vendor, else the session's own. */
   const subagentModelFor = (s: StoredSession): string => workerModelOf(choiceOf(s), settings.usage().subagentModel);
+  /** A Worker of another vendor than the session's runs on that model's own route (#678); null when nothing here runs it. */
+  const workerRunFor = (s: StoredSession) => {
+    const w = settings.usage().subagentModel;
+    if (!w || w.provider === choiceOf(s).provider) return null;
+    const r = routeOf(w.provider, w.model);
+    if (!r) return null;
+    return { model: w.model, vendor: w.provider, route: r, provider: () => providerFor(settings, r, providerContext(), w.provider) };
+  };
   const endpointOf = (id: string) => {
     const e = endpoints.get(id);
     return e ? { baseUrl: e.baseUrl, key: endpoints.key(id) } : null;
@@ -375,6 +383,7 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
     usage: () => settings.usage(),
     surfaces,
     subagentModel: subagentModelFor,
+    workerRun: workerRunFor,
     subscription: (s) => routeFor(s) === "claude",
     pinModel: (s) => {
       if (pinSessionModel(s, defaultModel)) store.save(s, { touch: false });
@@ -584,8 +593,8 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
       const u = settings.usage();
       // Unset, the worker follows the main agent, whichever model that is.
       return {
-        // A model of another vendor than the main agent's is not used: the worker then runs on the main agent's.
-        model: u.subagentModel && u.subagentModel.provider === settings.provider() ? fullModelName(u.subagentModel.model) : null,
+        // A model of another vendor than the main agent's runs on that model's own route (#678).
+        model: u.subagentModel ? fullModelName(u.subagentModel.model) : null,
         effort: u.subagentEffort,
         starts: u.subagents,
       };

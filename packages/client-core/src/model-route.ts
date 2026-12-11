@@ -34,6 +34,9 @@ export function findModel(catalog: ModelCatalog | null, vendor: VendorId, model:
 /** Under Settings > Agents > Main agent, on both clients: what that model is now that each session keeps its own. */
 export const DEFAULT_MODEL_NOTE = "New sessions start on this model. The model picker in the chat changes only the open session's model.";
 
+/** Under the Worker's model in Settings > Agents. */
+export const WORKER_NOTE = "Studio's built-in subagent. It runs on the main agent's model unless you pick another. A model of another vendor runs on its own sign-in or key, so its use counts against that plan.";
+
 /**
  * The settings the composer's model picker shows for a session (#553): its own
  * model, and how that runs by the catalog (none until the catalog is read), or

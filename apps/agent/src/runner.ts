@@ -284,6 +284,12 @@ export interface RunnerOptions {
   /** The model a session's subagents run on; the session's model when not given. */
   subagentModel?: (s: StoredSession) => string;
   /**
+   * The Worker's model and route when it is of another vendor than the session's (#678), so a Claude main agent's
+   * subagents can run on the ChatGPT sign-in, say; null when the Worker runs on the session's own route. A helper
+   * whose file names its own model keeps it.
+   */
+  workerRun?: (s: StoredSession) => NonNullable<NativeHelper["run"]> | null;
+  /**
    * The model is reached through the Claude sign-in's runtime (subscription.ts)
    * rather than a provider's API: each conversation step, the main agent's
    * reply or one subagent, runs there. Orchestration is Studio's either way.
@@ -988,6 +994,11 @@ export class AgentRunner {
     return this.o.subagentModel?.(s) ?? this.o.model(s);
   }
 
+  /** Where a subagent runs when not on the session's route: its helper file's model, else a Worker of another vendor. */
+  private subagentRun(s: StoredSession, helper: NativeHelper | null): NonNullable<NativeHelper["run"]> | null {
+    return helper?.run ?? this.o.workerRun?.(s) ?? null;
+  }
+
   private subagentEffort(): Effort {
     return this.usage().subagentEffort ?? this.o.effort?.() ?? "high";
   }
@@ -1655,11 +1666,12 @@ export class AgentRunner {
     const base = withSurface(subagentSystem(this.o.host.projectDir, this.composed(s)), surf);
     const systemText = [base, helper ? `You are the project's ${helper.name} helper. Its own instructions follow.\n\n${helper.prompt}` : null, this.skillLines(s)].filter(Boolean).join("\n\n");
     let route: RouteSpec | null = null;
-    if (helper?.run) {
+    const on = this.subagentRun(s, helper);
+    if (on) {
       try {
-        route = this.durableRoute(s, helper.run.model, { route: helper.run.route, vendor: helper.run.vendor });
+        route = this.durableRoute(s, on.model, { route: on.route, vendor: on.vendor });
       } catch (e) {
-        this.o.host.log.warn(`helper ${helper.name}: ${e instanceof Error ? e.message : String(e)} It runs on the subagent model.`);
+        this.o.host.log.warn(`${helper ? `helper ${helper.name}` : "the Worker"}: ${e instanceof Error ? e.message : String(e)} It runs on the subagent model.`);
       }
     }
     const reach = route ?? this.durableRoute(s, this.subagentModel(s));
@@ -4064,7 +4076,8 @@ ${result}`);
     const resume = attach && "messages" in attach ? attach.messages : undefined;
     const host = attach && "record" in attach ? attach : undefined;
     // One taken over in its turn host is a Claude sign-in session whatever the route reads as now (the sign-ins may not be read yet).
-    const onClaude = !!host || (!resume && (helper?.run ? helper.run.route === "claude" : !!this.o.subscription?.(s)));
+    const on = this.subagentRun(s, helper);
+    const onClaude = !!host || (!resume && (on ? on.route === "claude" : !!this.o.subscription?.(s)));
     try {
       return onClaude
         ? await this.claudeSubagent(s, call, prompt, helper, own, run, stopped, host)
@@ -4090,7 +4103,7 @@ ${result}`);
     run.replies = !attach || attach.record.protocol >= REPLY_PROTOCOL;
     const spec: TurnSpec = {
       projectDir,
-      model: helper?.run?.model ?? this.subagentModel(s),
+      model: this.subagentRun(s, helper)?.model ?? this.subagentModel(s),
       effort: (helper?.effort as Effort | null) ?? this.subagentEffort(),
       system: [base, helper ? `You are the project's ${helper.name} helper. Its own instructions follow.\n\n${helper.prompt}` : null].filter(Boolean).join("\n\n"),
       ...(helper?.allowed ? { allowed: [...helper.allowed] } : {}),
@@ -4183,8 +4196,9 @@ ${result}`);
     const steps = helper?.maxTurns ?? NO_TURN_LIMIT;
     const base = withSurface(subagentSystem(this.o.host.projectDir, this.composed(s)), surf);
     const systemText = [base, helper ? `You are the project's ${helper.name} helper. Its own instructions follow.\n\n${helper.prompt}` : null, this.skillLines(s)].filter(Boolean).join("\n\n");
-    const provider = helper?.run ? helper.run.provider : () => this.o.provider(s);
-    const model = helper?.run?.model ?? this.subagentModel(s);
+    const on = this.subagentRun(s, helper);
+    const provider = on ? on.provider : () => this.o.provider(s);
+    const model = on?.model ?? this.subagentModel(s);
     const effort = (helper?.effort as Effort | null) ?? this.subagentEffort();
     const parent = call.id;
     // Its conversation is saved after each step, so a daemon restart resumes it where it was (recoverAgents).
