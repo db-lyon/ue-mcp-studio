@@ -63,6 +63,7 @@ import { DialogLine } from "../screens/chat/items";
 import { TurnReviewCard } from "../screens/chat/items";
 import { FlowCard } from "./FlowCommand";
 import { PieCard } from "./PieLive";
+import { FabSearchCard } from "./FabSearchCard";
 import { CompactionMarker } from "../screens/chat/items";
 import { SessionIdContext, attachmentUrl, formatBytes, isImage } from "./attachments";
 import { PlanCard } from "./Plan";
@@ -870,6 +871,7 @@ function itemRows(items: ThreadItem[], transcript: TranscriptEntry[], from: numb
     }
     if (item.kind === "steps") return { key: `s${item.calls[0].id}`, render: () => <StepsFold calls={item.calls} /> };
     if (item.kind === "pie") return { key: `pie:${item.key}:${item.current ? "now" : "was"}`, render: () => <PieCard current={item.current} /> };
+    if (item.kind === "fab") return { key: `fab:${item.key}`, render: () => <FabSearchCard search={item.search} /> };
     return { key: `a${item.calls[0].id}`, render: () => <AgentGroup calls={item.calls} onOpen={onOpen ?? (() => {})} onStop={onStop} /> };
   });
 }

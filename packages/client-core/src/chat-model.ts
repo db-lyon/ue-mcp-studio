@@ -226,7 +226,57 @@ export type ThreadItem =
    * live opens the viewport over the chat. `key` is what started it; `current`
    * marks the thread's newest one, the only one that follows PIE.
    */
-  | { kind: "pie"; key: string; current: boolean };
+  | { kind: "pie"; key: string; current: boolean }
+  /** Search on Fab, after a fab.open_search call: a link to fab.com's own search page, never listing data (#25). */
+  | { kind: "fab"; key: string; search: FabSearch };
+
+/** What a Search on Fab card shows, read from the URL fab.open_search built: that URL is what opens. */
+export interface FabSearch {
+  url: string;
+  query: string;
+  listingType?: string;
+  assetFormat?: string;
+  free: boolean;
+}
+
+/** fab.com's search page, and nothing else: a card never opens another address. */
+function fabSearchUrl(raw: unknown): URL | null {
+  if (typeof raw !== "string") return null;
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  return u.protocol === "https:" && (u.hostname === "www.fab.com" || u.hostname === "fab.com") && u.pathname.replace(/\/$/, "") === "/search" ? u : null;
+}
+
+/** The search a finished fab.open_search call built, or null for any other call or a result without a fab.com search URL. */
+export function fabSearchOf(call: Call): FabSearch | null {
+  if (call.outcome !== "done" || !call.result) return null;
+  const a = callAction(call);
+  if (!a || a.category !== "fab" || a.method !== "open_search") return null;
+  let url: unknown;
+  try {
+    url = (JSON.parse(call.result) as { url?: unknown }).url;
+  } catch {
+    url = /"url"\s*:\s*"([^"]+)"/.exec(call.result)?.[1];
+  }
+  const u = fabSearchUrl(url);
+  if (!u) return null;
+  const p = u.searchParams;
+  const listingType = p.get("listing_types") || undefined;
+  const assetFormat = p.get("asset_formats") || undefined;
+  return { url: u.toString(), query: p.get("q") ?? "", ...(listingType ? { listingType } : {}), ...(assetFormat ? { assetFormat } : {}), free: p.get("is_free") === "1" };
+}
+
+/** A filter value as words: "3d-model" reads "3d model". */
+export const fabFilterLabel = (value: string): string => value.replace(/[-_]+/g, " ");
+
+/** The card's filters, in the order the search page lists them. */
+export function fabFilters(s: FabSearch): string[] {
+  return [s.listingType && fabFilterLabel(s.listingType), s.assetFormat && fabFilterLabel(s.assetFormat), s.free && "Free only"].filter((x): x is string => !!x);
+}
 
 /** The tool call's action, from the ue_mcp tool's input, or from a category tool's name on a projected surface. */
 function callAction(call: Call): { category: string; method: string; args: Record<string, unknown> } | null {
@@ -347,6 +397,9 @@ export function timeline(entries: TranscriptEntry[], asked: ReadonlySet<string> 
     } else out.push({ kind: "entry", entry: t });
     // The card follows what started PIE; the calls after it fold into a run of their own.
     if (startsPie(t)) out.push({ kind: "pie", key: pieKey(t), current: false });
+    // A Fab search the agent suggested shows as its own card, out of the folded steps (#25).
+    const fab = t.kind === "tool" ? fabSearchOf(t.call) : null;
+    if (fab && t.kind === "tool") out.push({ kind: "fab", key: t.call.id, search: fab });
   }
   out.push(...pending);
   for (let i = out.length - 1; i >= 0; i--) {
