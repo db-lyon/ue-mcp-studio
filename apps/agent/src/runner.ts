@@ -345,6 +345,8 @@ export interface RunnerOptions {
   ready?: () => Promise<void> | null;
   /** How the model is reached for this turn: a sign-in or a key, by name. */
   route?: (s: StoredSession) => string | null;
+  /** Every request's usage as the provider reported it, with the model that answered (#676). `request` false: more usage for one already counted. */
+  onSpend?: (s: StoredSession, model: string, u: TokenUsage, request: boolean) => void;
   /** Ask the user before a command runs or a file changes; on when not given. Approvals, when given, decide instead. */
   askBeforeChanges?: () => boolean;
   /** What each kind of action does first: ask or go ahead. */
@@ -1124,6 +1126,7 @@ export class AgentRunner {
     if (request) t.requests += 1;
     const cost = requestCost(model, u);
     if (cost !== null) t.costUsd = (t.costUsd ?? 0) + cost;
+    this.o.onSpend?.(s, model, u, request);
   }
 
   /** An agent's context, as its latest request measured it: its whole prompt and its answer. */

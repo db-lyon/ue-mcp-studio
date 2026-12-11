@@ -115,6 +115,9 @@ import { userHome } from "./instructions.js";
 import { replyImages } from "./reply-images.js";
 import { loadout } from "./native.js";
 import { planUsage } from "./plan-usage.js";
+import { KeySpendStore } from "./key-spend.js";
+import type { TokenUsage } from "./usage.js";
+import { sameModel } from "@ue-mcp-studio/shared";
 import { composeNative, modelOf, toolsFor, type NativeHelper, type NativeRun } from "./native-runtime.js";
 import { KEY_PROVIDER_IDS, STUDIO_PLAN_AVAILABLE, conventionOf, endpointIdOf, endpointVendor, type KeyProviderId, type SessionModel, type VendorId } from "@ue-mcp-studio/shared";
 
@@ -200,6 +203,29 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
   const routeFor = (s: StoredSession): ModelRoute => {
     const c = choiceOf(s);
     return routeOf(c.provider, c.model);
+  };
+  /**
+   * The vendor a request's model belongs to: the session's model, the Worker's
+   * or one the agent may choose, else the vendor its name says; null when
+   * nothing says. Paired with routeOf, it says which key a request spent on.
+   */
+  const vendorOfRequest = (s: StoredSession, model: string): VendorId | null => {
+    const u = settings.usage();
+    const known = [choiceOf(s), u.subagentModel, ...u.workerChoices].find((c) => c && sameModel(c.model, model));
+    if (known) return known.provider;
+    const id = model.toLowerCase();
+    if (/^(anthropic[./])?claude/.test(id)) return "anthropic";
+    if (/^(openai[./])?(gpt|o\d|codex)/.test(id)) return "openai";
+    if (/^(google[./]|models\/)?gemini/.test(id)) return "google";
+    return null;
+  };
+  const keySpend = new KeySpendStore(api.dataDir, Date.now, (msg, e) => api.log.warn(msg, e));
+  /** A request that ran on an API key or a custom endpoint, counted for that key's day (#676). Sign-in requests are not billed per request. */
+  const recordSpend = (s: StoredSession, model: string, u: TokenUsage, request: boolean): void => {
+    const vendor = vendorOfRequest(s, model);
+    if (!vendor) return;
+    const r = routeOf(vendor, model);
+    if (r === "key" || r === "endpoint") keySpend.add(vendor, model, u, request);
   };
   const endpointName = (vendor: string): string | null => {
     const id = endpointIdOf(vendor);
@@ -399,6 +425,7 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
       if (pinSessionModel(s, defaultModel)) store.save(s, { touch: false });
     },
     ready: () => (signInsRead ? null : signInsReady),
+    onSpend: recordSpend,
     // A key names its vendor, since model names no longer do.
     route: (s) => {
       const r = routeFor(s);
@@ -735,7 +762,11 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
   /** The sign-in plans' usage as their services last reported it, for the sign-ins still signed in; `now` lets a client place the readings in time. */
   api.route("GET", "/plan-usage", () => {
     const on = signedIn();
-    return { body: { plans: planUsage.list().filter((p) => on[p.signIn]), now: Date.now() } };
+    // keys: each API key's and endpoint's last seven days (#676), named as the settings name them now.
+    const keys = keySpend.recent(7).map((d) => ({ ...d, name: endpointName(d.key) ?? `${PROVIDERS[d.key as KeyProviderId]?.name ?? d.key} key` }));
+    // unverified: ChatGPT's plan headers until a live reply has carried them (#676), for a signed-in ChatGPT only.
+    const unverified = planUsage.unverified().filter((u) => on[u.signIn]);
+    return { body: { plans: planUsage.list().filter((p) => on[p.signIn]), keys, unverified, now: Date.now() } };
   });
 
   api.route("GET", "/models", async () => {

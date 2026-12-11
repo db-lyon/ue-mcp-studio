@@ -4,10 +4,16 @@
  * service reported is said, with when it was read: a window past its reset
  * loses its share until the next reply reads it again.
  */
-import type { PlanUsage, PlanWindow } from "@ue-mcp-studio/shared";
+import type { KeySpendDay, PlanUnverified, PlanUsage, PlanWindow } from "@ue-mcp-studio/shared";
+import { tokenCount } from "./chat-model.js";
+import { dollars } from "./chat-view.js";
 
 export interface PlanUsageAnswer {
   plans: PlanUsage[];
+  /** Each API key's and endpoint's last seven local days, newest first; absent from an older daemon. */
+  keys?: KeySpendDay[];
+  /** Signed-in plans whose headers no live reply has carried yet; absent from an older daemon. */
+  unverified?: PlanUnverified[];
   /** The daemon's clock when it answered, ms since the epoch. */
   now: number;
 }
@@ -129,6 +135,68 @@ export function planWarning(plans: readonly PlanUsage[], now: number): PlanWarni
     level,
     text: `Your ${planName(p.signIn)}'s ${windowName(w).toLowerCase()} ${what}.${reset}`,
   };
+}
+
+/**
+ * A plan Studio reads from headers no live reply has carried yet (#676): the
+ * reading is unconfirmed, and the line says so instead of promising one.
+ */
+export function planUnverifiedLine(u: PlanUnverified, now: number): string {
+  const name = planName(u.signIn);
+  if (u.lastReplyAt === null) return `${name}: unconfirmed. Studio reads its limits from the headers the service documents for its replies, and no reply has arrived since Studio started to confirm them.`;
+  return `${name}: unconfirmed. The last reply (${planReadAt(u.lastReplyAt, now).replace(/^read /, "")}) carried no plan headers, so its limits are unknown.`;
+}
+
+export const KEY_SPEND_COPY = {
+  heading: "API key spend",
+  none: "Requests on an API key or a custom endpoint are counted here per day, from the usage each reply reports.",
+  note: "Tokens are the provider's own counts. A cost marked reported is the provider's figure; an estimate is at list prices, for the requests the provider sent no cost for.",
+} as const;
+
+export interface KeySpendDayGroup {
+  day: string;
+  /** "Today", "Yesterday", "Mon, Dec 8". */
+  label: string;
+  rows: KeySpendDay[];
+}
+
+/** A YYYY-MM-DD local day as words, against the daemon's clock. */
+export function spendDayLabel(day: string, now: number): string {
+  const [y, m, d] = day.split("-").map(Number);
+  const at = new Date(y, m - 1, d);
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+  const diff = Math.round((today.getTime() - at.getTime()) / 86_400_000);
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Yesterday";
+  return at.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+}
+
+/** The keys' rows grouped by day, newest day first, in the order the daemon sent them. */
+export function keySpendDays(keys: readonly KeySpendDay[] | undefined, now: number): KeySpendDayGroup[] {
+  const groups: KeySpendDayGroup[] = [];
+  for (const k of keys ?? []) {
+    let g = groups.find((x) => x.day === k.day);
+    if (!g) groups.push((g = { day: k.day, label: spendDayLabel(k.day, now), rows: [] }));
+    g.rows.push(k);
+  }
+  return groups.sort((a, b) => b.day.localeCompare(a.day));
+}
+
+/**
+ * One key's day as one line: "Anthropic key: 14 requests, 210k in, 8.2k out.
+ * $0.31 reported, about $0.12 more at list prices (estimate)." The reported
+ * figure and the estimate are never summed into one number.
+ */
+export function keySpendLine(k: KeySpendDay): string {
+  const name = k.name ?? k.key;
+  const cached = k.cacheRead + k.cacheWrite;
+  const tokens = [`${tokenCount(k.input)} in`, ...(cached ? [`${tokenCount(cached)} cached`] : []), `${tokenCount(k.output)} out`].join(", ");
+  const head = `${name}: ${k.requests} ${k.requests === 1 ? "request" : "requests"}, ${tokens}.`;
+  const reported = k.reportedUsd !== undefined ? `${dollars(k.reportedUsd)} reported${k.reportedRequests < k.requests ? ` for ${k.reportedRequests} of them` : ""}` : null;
+  const estimate = k.estimatedUsd !== undefined ? `about ${dollars(k.estimatedUsd)}${reported ? " more" : ""} at list prices (estimate)` : null;
+  const cost = [reported, estimate].filter(Boolean).join(", ");
+  return `${head} ${cost ? `${cost.charAt(0).toUpperCase()}${cost.slice(1)}.` : "No cost reported, and no list prices for this model."}`;
 }
 
 /** The plan a route runs on, for the line that says a key has none: null for a sign-in route. */

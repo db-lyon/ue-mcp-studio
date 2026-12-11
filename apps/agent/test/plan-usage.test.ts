@@ -1,3 +1,6 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { PlanUsageStore, resetSentence } from "../src/plan-usage.js";
 import { ResponsesProvider } from "../src/responses.js";
@@ -61,6 +64,63 @@ describe("plan usage, read off the replies (#676)", () => {
     const req = { model: "gpt-6", system: [], messages: [{ role: "user", content: "hi" }], tools: [] } as never;
     await expect(p.run(req, () => {}, new AbortController().signal)).rejects.toThrow(/usage limit is reached for now\. It resets at .+\. Press Retry/);
     expect(s.get("chatgpt")?.windows[0]).toMatchObject({ kind: "primary", used: 100, resetsAt: reset * 1000, rejected: true, minutes: 300 });
+  });
+
+  describe("the ChatGPT headers in their documented shape (fixture, not a live capture)", () => {
+    const fixture = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "chatgpt-plan-headers.json"), "utf-8")) as {
+      receivedAt: number;
+      current: Record<string, string>;
+      earlier: Record<string, string>;
+    };
+    const at = fixture.receivedAt * 1000;
+
+    it("reads the current names: used percent, window length and the reset as a time", () => {
+      const s = new PlanUsageStore(() => at);
+      s.chatgptHeaders(new Headers(fixture.current));
+      expect(s.get("chatgpt")).toEqual({ signIn: "chatgpt", at, windows: [
+        { kind: "primary", used: 23, resetsAt: 1797515400_000, minutes: 300 },
+        { kind: "secondary", used: 61.5, resetsAt: 1797880200_000, minutes: 10080 },
+      ] });
+      expect(s.unverified()).toEqual([]);
+    });
+
+    it("reads the earlier names, with the reset as seconds from the reply", () => {
+      const s = new PlanUsageStore(() => at);
+      // A Node response hands the headers over as a plain record as well: both are read alike.
+      s.chatgptHeaders(fixture.earlier);
+      expect(s.get("chatgpt")?.windows).toEqual([
+        { kind: "primary", used: 7, resetsAt: at + 9000_000, minutes: 300 },
+        { kind: "secondary", used: 100, resetsAt: at + 259200_000, minutes: 10080 },
+      ]);
+    });
+
+    it("reads them off a live-shaped streamed reply through the provider", async () => {
+      const s = new PlanUsageStore(() => at);
+      const sse = `event: response.completed\ndata: ${JSON.stringify({ type: "response.completed", response: { output: [], usage: { input_tokens: 5, output_tokens: 1 } } })}\n\n`;
+      const fetchImpl = (async () => new Response(sse, { status: 200, headers: fixture.current })) as unknown as typeof fetch;
+      const p = new ResponsesProvider(async () => "token", fetchImpl, s);
+      const req = { model: "gpt-6", system: [], messages: [{ role: "user", content: "hi" }], tools: [] } as never;
+      await p.run(req, () => {}, new AbortController().signal).catch(() => {});
+      expect(s.get("chatgpt")?.windows.map((w) => [w.kind, w.used])).toEqual([["primary", 23], ["secondary", 61.5]]);
+      expect(s.unverified()).toEqual([]);
+    });
+  });
+
+  it("calls ChatGPT's reading unconfirmed until a reply carries the headers, and says when one came without them", () => {
+    let now = T0;
+    const s = new PlanUsageStore(() => now);
+    expect(s.unverified()).toEqual([{ signIn: "chatgpt", lastReplyAt: null }]);
+    now = T0 + 60_000;
+    s.chatgptHeaders(new Headers({ "content-type": "text/event-stream" }));
+    expect(s.unverified()).toEqual([{ signIn: "chatgpt", lastReplyAt: T0 + 60_000 }]);
+    // A reached limit read off the error body is not the headers: still unconfirmed.
+    s.chatgptLimit({ resets_in_seconds: 60 });
+    expect(s.unverified()).toHaveLength(1);
+    s.chatgptHeaders(new Headers({ "x-codex-primary-used-percent": "5" }));
+    expect(s.unverified()).toEqual([]);
+    // Once confirmed, a later reply without them does not take it back.
+    s.chatgptHeaders(new Headers({}));
+    expect(s.unverified()).toEqual([]);
   });
 
   it("words a reset for an error, and says nothing for one that passed", () => {

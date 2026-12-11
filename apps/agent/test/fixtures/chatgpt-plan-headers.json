@@ -1,0 +1,25 @@
+{
+  "_about": "The ChatGPT plan-usage headers in the shape the open-source Codex CLI documents and parses (x-codex-{primary,secondary}-*). Written from that documented shape, not captured from a live reply: the panel marks the ChatGPT reading unconfirmed until a live reply carries them (#676). Times are relative to receivedAt, seconds since the epoch.",
+  "receivedAt": 1797508800,
+  "current": {
+    "content-type": "text/event-stream",
+    "x-codex-primary-used-percent": "23.0",
+    "x-codex-primary-window-minutes": "300",
+    "x-codex-primary-reset-at": "1797515400",
+    "x-codex-secondary-used-percent": "61.5",
+    "x-codex-secondary-window-minutes": "10080",
+    "x-codex-secondary-reset-at": "1797880200",
+    "x-codex-credits-has-credits": "false",
+    "x-codex-credits-unlimited": "false"
+  },
+  "earlier": {
+    "content-type": "text/event-stream",
+    "x-codex-primary-used-percent": "7",
+    "x-codex-primary-window-minutes": "300",
+    "x-codex-primary-reset-after-seconds": "9000",
+    "x-codex-primary-over-secondary-limit-percent": "0",
+    "x-codex-secondary-used-percent": "100",
+    "x-codex-secondary-window-minutes": "10080",
+    "x-codex-secondary-reset-after-seconds": "259200"
+  }
+}

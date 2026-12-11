@@ -22,6 +22,9 @@ describe("token usage", () => {
   it("leaves the cached part of an OpenAI prompt out", () => {
     expect(openaiUsage({ prompt_tokens: 1000, prompt_tokens_details: { cached_tokens: 800 }, completion_tokens: 30 })).toEqual({ input: 200, output: 30, cacheRead: 800, reasoning: 0 });
     expect(openaiUsage({ input_tokens: 70, input_tokens_details: { cached_tokens: 10 }, output_tokens: 5 })).toEqual({ input: 60, output: 5, cacheRead: 10, reasoning: 0 });
+    // A router that prices the request says so in usage.cost (#676); a cost that is not a number is left out, never guessed.
+    expect(openaiUsage({ prompt_tokens: 10, completion_tokens: 2, cost: 0.0042 })).toEqual({ input: 10, output: 2, cacheRead: 0, reasoning: 0, costUsd: 0.0042 });
+    expect(openaiUsage({ prompt_tokens: 10, completion_tokens: 2, cost: "0.1" })).toEqual({ input: 10, output: 2, cacheRead: 0, reasoning: 0 });
   });
 
   it("reads reasoning inside the output on Chat Completions (OpenAI, Google, endpoints) and Responses (ChatGPT)", () => {

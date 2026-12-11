@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { planReadAt, planWarning, planWindowLine, untilText, windowName } from "../src/plan-usage.js";
+import type { KeySpendDay } from "@ue-mcp-studio/shared";
+import { keySpendDays, keySpendLine, planReadAt, planUnverifiedLine, planWarning, planWindowLine, spendDayLabel, untilText, windowName } from "../src/plan-usage.js";
 
 const NOW = new Date(2026, 11, 10, 12, 0, 0).getTime();
 const H = 3600_000;
@@ -43,5 +44,37 @@ describe("plan usage in words (#676)", () => {
     expect(planReadAt(NOW - 20_000, NOW)).toBe("read just now");
     expect(planReadAt(NOW - 4 * 60_000, NOW)).toBe("read 4 min ago");
     expect(planReadAt(NOW - 3 * H, NOW)).toBe("read 3 h ago");
+  });
+
+  it("calls a ChatGPT reading unconfirmed until a reply carries its headers", () => {
+    expect(planUnverifiedLine({ signIn: "chatgpt", lastReplyAt: null }, NOW)).toMatch(/^ChatGPT plan: unconfirmed\. .+no reply has arrived since Studio started/);
+    expect(planUnverifiedLine({ signIn: "chatgpt", lastReplyAt: NOW - 4 * 60_000 }, NOW)).toBe("ChatGPT plan: unconfirmed. The last reply (4 min ago) carried no plan headers, so its limits are unknown.");
+  });
+});
+
+describe("API key spend per day in words (#676)", () => {
+  const day = (back: number): string => {
+    const d = new Date(NOW - back * 24 * H);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  const row = (over: Partial<KeySpendDay>): KeySpendDay => ({ day: day(0), key: "anthropic", name: "Anthropic key", input: 210_000, cacheRead: 0, cacheWrite: 0, output: 8200, requests: 14, reportedRequests: 0, ...over });
+
+  it("names the days against the daemon's clock", () => {
+    expect(spendDayLabel(day(0), NOW)).toBe("Today");
+    expect(spendDayLabel(day(1), NOW)).toBe("Yesterday");
+    expect(spendDayLabel(day(3), NOW)).toBe("Mon, Dec 7");
+  });
+
+  it("calls a list-price figure an estimate and a provider's figure reported, never one sum", () => {
+    expect(keySpendLine(row({ estimatedUsd: 0.734 }))).toBe("Anthropic key: 14 requests, 210k in, 8.2k out. About $0.73 at list prices (estimate).");
+    expect(keySpendLine(row({ name: "Router", reportedUsd: 0.31, reportedRequests: 14 }))).toBe("Router: 14 requests, 210k in, 8.2k out. $0.31 reported.");
+    expect(keySpendLine(row({ cacheRead: 40_000, reportedUsd: 0.31, reportedRequests: 10, estimatedUsd: 0.12 }))).toBe("Anthropic key: 14 requests, 210k in, 40k cached, 8.2k out. $0.31 reported for 10 of them, about $0.12 more at list prices (estimate).");
+    expect(keySpendLine(row({ requests: 1 }))).toBe("Anthropic key: 1 request, 210k in, 8.2k out. No cost reported, and no list prices for this model.");
+  });
+
+  it("groups the rows by day, newest first", () => {
+    const groups = keySpendDays([row({ day: day(2) }), row({ key: "openai" }), row({})], NOW);
+    expect(groups.map((g) => [g.label, g.rows.map((r) => r.key)])).toEqual([["Today", ["openai", "anthropic"]], [spendDayLabel(day(2), NOW), ["anthropic"]]]);
+    expect(keySpendDays(undefined, NOW)).toEqual([]);
   });
 });

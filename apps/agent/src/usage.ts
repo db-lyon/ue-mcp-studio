@@ -12,6 +12,8 @@ export interface TokenUsage {
   cacheRead?: number;
   cacheWrite?: number;
   reasoning?: number;
+  /** What the provider said the request cost, in USD, when it says (an OpenAI-compatible router's usage.cost). Never computed here. */
+  costUsd?: number;
 }
 
 const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
@@ -35,7 +37,8 @@ export function openaiUsage(u: unknown): TokenUsage | undefined {
   const out = (x.completion_tokens_details ?? x.output_tokens_details) as Record<string, unknown> | undefined;
   const prompt = count(x.prompt_tokens ?? x.input_tokens);
   const cached = Math.min(prompt, count(details?.cached_tokens));
-  return { input: prompt - cached, output: count(x.completion_tokens ?? x.output_tokens), cacheRead: cached, reasoning: count(out?.reasoning_tokens) };
+  const cost = typeof x.cost === "number" && Number.isFinite(x.cost) && x.cost >= 0 ? { costUsd: x.cost } : {};
+  return { input: prompt - cached, output: count(x.completion_tokens ?? x.output_tokens), cacheRead: cached, reasoning: count(out?.reasoning_tokens), ...cost };
 }
 
 /** The tokens a turn counts toward an agent's spend: input and output, cache reads left out. */

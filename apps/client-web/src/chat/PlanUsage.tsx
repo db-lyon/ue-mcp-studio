@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { PLAN_COPY, planName, planReadAt, planWindowLine, routeIsKey, windowLevel, type PlanUsageAnswer, type PlanWarning } from "@ue-mcp-studio/client-core";
+import { KEY_SPEND_COPY, PLAN_COPY, keySpendDays, keySpendLine, planName, planReadAt, planUnverifiedLine, planWindowLine, routeIsKey, windowLevel, type PlanUsageAnswer, type PlanWarning } from "@ue-mcp-studio/client-core";
 import { api } from "../api";
 
 /**
@@ -28,20 +28,51 @@ export function usePlanUsage(busy: boolean, read?: () => Promise<PlanUsageAnswer
 export function PlanUsageSection({ answer, route }: { answer: PlanUsageAnswer | null; route?: string | null }) {
   if (!answer) return null;
   const now = answer.now;
+  const unverified = answer.unverified ?? [];
   return (
-    <section className="plan-usage" aria-label={PLAN_COPY.heading}>
-      <div className="context-pop-head totals-head"><span className="eyebrow">{PLAN_COPY.heading}</span></div>
-      {answer.plans.length === 0 && <p className="dim small">{routeIsKey(route) ? PLAN_COPY.apiKey : PLAN_COPY.none}</p>}
-      {answer.plans.map((p) => (
-        <div key={p.signIn} className="plan-usage-plan">
-          <p className="small plan-usage-name">{planName(p.signIn)} <span className="dim">{planReadAt(p.at, now)}</span></p>
+    <>
+      <section className="plan-usage" aria-label={PLAN_COPY.heading}>
+        <div className="context-pop-head totals-head"><span className="eyebrow">{PLAN_COPY.heading}</span></div>
+        {answer.plans.length === 0 && unverified.length === 0 && <p className="dim small">{routeIsKey(route) ? PLAN_COPY.apiKey : PLAN_COPY.none}</p>}
+        {answer.plans.map((p) => (
+          <div key={p.signIn} className="plan-usage-plan">
+            <p className="small plan-usage-name">{planName(p.signIn)} <span className="dim">{planReadAt(p.at, now)}</span></p>
+            <ul className="plan-usage-lines">
+              {p.windows.map((w) => (
+                <li key={w.kind} className={`small level-${windowLevel(w, now)}`}>{planWindowLine(w, now)}</li>
+              ))}
+            </ul>
+          </div>
+        ))}
+        {unverified.map((u) => (
+          <p key={u.signIn} className="dim small plan-usage-unverified">{planUnverifiedLine(u, now)}</p>
+        ))}
+      </section>
+      <KeySpendSection answer={answer} route={route} />
+    </>
+  );
+}
+
+/** Each API key's and endpoint's last seven days (#676): the provider's token counts, its reported cost, and apart from it an estimate. */
+export function KeySpendSection({ answer, route }: { answer: PlanUsageAnswer; route?: string | null }) {
+  const days = keySpendDays(answer.keys, answer.now);
+  // An older daemon sends no keys; a sign-in route with no key spend has nothing to say here.
+  if (!answer.keys || (days.length === 0 && !routeIsKey(route))) return null;
+  return (
+    <section className="plan-usage key-spend" aria-label={KEY_SPEND_COPY.heading}>
+      <div className="context-pop-head totals-head"><span className="eyebrow">{KEY_SPEND_COPY.heading}</span></div>
+      {days.length === 0 && <p className="dim small">{KEY_SPEND_COPY.none}</p>}
+      {days.map((g) => (
+        <div key={g.day} className="plan-usage-plan">
+          <p className="small plan-usage-name">{g.label}</p>
           <ul className="plan-usage-lines">
-            {p.windows.map((w) => (
-              <li key={w.kind} className={`small level-${windowLevel(w, now)}`}>{planWindowLine(w, now)}</li>
+            {g.rows.map((k) => (
+              <li key={k.key} className="small">{keySpendLine(k)}</li>
             ))}
           </ul>
         </div>
       ))}
+      {days.length > 0 && <p className="dim small">{KEY_SPEND_COPY.note}</p>}
     </section>
   );
 }
