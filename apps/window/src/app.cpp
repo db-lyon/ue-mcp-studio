@@ -43,6 +43,7 @@
 #include "job.h"
 #include "json.h"
 #include "uemcpinstall.h"
+#include "tray.h"
 #include "uemcpspec.h"
 #include "update.h"
 #include "watch.h"
@@ -75,6 +76,13 @@ constexpr UINT kReply = WM_APP + 1;
 constexpr UINT kChanged = WM_APP + 2;
 constexpr UINT_PTR kChangedTimer = 1;
 constexpr ULONG_PTR kCopyArgs = 0x55454D43;  // "UEMC"
+/** The notification-area icon's messages (#365), and the timer that keeps its tooltip current. */
+constexpr UINT kTrayMsg = WM_APP + 3;
+constexpr UINT kTrayFailed = WM_APP + 4;
+constexpr UINT kTrayId = 1;
+constexpr UINT_PTR kTrayTimer = 2;
+/** The app's own settings for this user: whether it stays in the notification area. */
+const wchar_t* kAppKey = L"Software\\UE-MCP\\Launcher";
 
 // ---------------------------------------------------------------- paths and state
 
@@ -103,6 +111,11 @@ bool samePath(const std::wstring& a, const std::wstring& b) { return CompareStri
 enum class Mode { App, Setup };
 Mode gMode = Mode::Setup;
 bool gSilent = false;
+/** Started with Windows (--background): the window stays hidden until the icon or a second start asks for it. */
+bool gBackground = false;
+bool gTrayShown = false;
+/** The once-only note that closing the window left the app running. */
+bool gTrayNoted = false;
 HWND gMain = nullptr;
 HWND gMessage = nullptr;
 HANDLE gMutex = nullptr;
@@ -1166,6 +1179,12 @@ int uninstallRun(DWORD waitPid) {
   if (!lnk.empty()) DeleteFileW(lnk.c_str());
   if (std::wstring was = startMenuShortcut(true); !was.empty()) DeleteFileW(was.c_str());
   RegDeleteTreeW(HKEY_CURRENT_USER, kUninstallKey);
+  // Its own settings, and starting with Windows.
+  RegDeleteTreeW(HKEY_CURRENT_USER, kAppKey);
+  if (HKEY run; RegOpenKeyExW(HKEY_CURRENT_USER, tray::kRunKey, 0, KEY_SET_VALUE, &run) == ERROR_SUCCESS) {
+    RegDeleteValueW(run, tray::kRunValue);
+    RegCloseKey(run);
+  }
   removeTree(dataDir());
   if (!gSilent) MessageBoxW(nullptr, L"UE-MCP Launcher was removed.", L"UE-MCP Launcher", MB_OK | MB_ICONINFORMATION);
   // This copy in the temp folder goes once it has exited.
@@ -1457,6 +1476,159 @@ std::string jobAnswer(int id, const char* failure) {
   return answer(v);
 }
 
+// ---------------------------------------------------------------- the notification area (#365)
+
+DWORD readSetting(const wchar_t* name, DWORD fallback) {
+  DWORD v = fallback, size = sizeof v;
+  if (RegGetValueW(HKEY_CURRENT_USER, kAppKey, name, RRF_RT_REG_DWORD, nullptr, &v, &size) != ERROR_SUCCESS) return fallback;
+  return v;
+}
+
+bool writeSetting(const wchar_t* name, DWORD v) {
+  HKEY k;
+  if (RegCreateKeyExW(HKEY_CURRENT_USER, kAppKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &k, nullptr) != ERROR_SUCCESS) return false;
+  LSTATUS s = RegSetValueExW(k, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&v), sizeof v);
+  RegCloseKey(k);
+  return s == ERROR_SUCCESS;
+}
+
+/** Whether closing the window leaves the app in the notification area. On unless turned off. */
+bool trayOn() { return readSetting(L"Tray", 1) != 0; }
+
+bool startsWithWindows() {
+  wchar_t buf[2048];
+  DWORD size = sizeof buf;
+  return RegGetValueW(HKEY_CURRENT_USER, tray::kRunKey, tray::kRunValue, RRF_RT_REG_SZ, nullptr, buf, &size) == ERROR_SUCCESS;
+}
+
+bool setStartsWithWindows(bool on) {
+  HKEY k;
+  if (RegCreateKeyExW(HKEY_CURRENT_USER, tray::kRunKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &k, nullptr) != ERROR_SUCCESS) return false;
+  LSTATUS s;
+  if (on) {
+    std::wstring cmd = tray::runCommand(installedExe());
+    s = RegSetValueExW(k, tray::kRunValue, 0, REG_SZ, reinterpret_cast<const BYTE*>(cmd.c_str()), (DWORD)((cmd.size() + 1) * sizeof(wchar_t)));
+  } else {
+    s = RegDeleteValueW(k, tray::kRunValue);
+    if (s == ERROR_FILE_NOT_FOUND) s = ERROR_SUCCESS;
+  }
+  RegCloseKey(k);
+  return s == ERROR_SUCCESS;
+}
+
+bool daemonRuns(const std::string& key) {
+  Daemon d;
+  return readDaemon(key, d);
+}
+
+/** Every project's daemon that runs now, from the last report's projects. */
+int daemonsRunning() {
+  std::string cached;
+  json::Value r;
+  if (!readFile(reportCache(), cached) || !json::parse(cached, r)) return 0;
+  const json::Value* list = r.get("projects");
+  if (!list || !list->isArray()) return 0;
+  int n = 0;
+  for (const json::Value& p : *list->a) {
+    const json::Value* key = p.get("key");
+    if (key && key->isString() && daemonRuns(key->s)) ++n;
+  }
+  return n;
+}
+
+NOTIFYICONDATAW trayData() {
+  NOTIFYICONDATAW nid = {sizeof nid};
+  nid.hWnd = gMain;
+  nid.uID = kTrayId;
+  return nid;
+}
+
+void showTray() {
+  if (!gMain || gMode != Mode::App) return;
+  NOTIFYICONDATAW nid = trayData();
+  nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
+  nid.uCallbackMessage = kTrayMsg;
+  nid.hIcon = reinterpret_cast<HICON>(GetClassLongPtrW(gMain, GCLP_HICONSM));
+  if (!nid.hIcon) nid.hIcon = reinterpret_cast<HICON>(GetClassLongPtrW(gMain, GCLP_HICON));
+  wcsncpy_s(nid.szTip, tray::tooltip(daemonsRunning()).c_str(), _TRUNCATE);
+  if (gTrayShown) {
+    Shell_NotifyIconW(NIM_MODIFY, &nid);
+    return;
+  }
+  if (!Shell_NotifyIconW(NIM_ADD, &nid)) return;
+  nid.uVersion = NOTIFYICON_VERSION_4;
+  Shell_NotifyIconW(NIM_SETVERSION, &nid);
+  gTrayShown = true;
+  SetTimer(gMain, kTrayTimer, 30000, nullptr);
+}
+
+void hideTray() {
+  if (!gTrayShown) return;
+  NOTIFYICONDATAW nid = trayData();
+  Shell_NotifyIconW(NIM_DELETE, &nid);
+  gTrayShown = false;
+  if (gMain) KillTimer(gMain, kTrayTimer);
+}
+
+/** A short note from the icon, such as why Studio did not open. */
+void trayNote(const std::wstring& title, const std::wstring& text) {
+  if (!gTrayShown) return;
+  NOTIFYICONDATAW nid = trayData();
+  nid.uFlags = NIF_INFO;
+  nid.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME;
+  wcsncpy_s(nid.szInfoTitle, title.c_str(), _TRUNCATE);
+  wcsncpy_s(nid.szInfo, text.c_str(), _TRUNCATE);
+  Shell_NotifyIconW(NIM_MODIFY, &nid);
+}
+
+void showMain() {
+  if (!gMain) return;
+  if (!IsWindowVisible(gMain)) ShowWindow(gMain, SW_SHOW);
+  if (IsIconic(gMain)) ShowWindow(gMain, SW_RESTORE);
+  SetForegroundWindow(gMain);
+}
+
+/** The icon's menu: open the app, open any project's Studio, quit. Opened by the person, so it may take the foreground. */
+void trayMenu() {
+  std::string cached;
+  readFile(reportCache(), cached);
+  std::vector<tray::Project> list = tray::projects(cached, daemonRuns);
+  HMENU m = CreatePopupMenu();
+  AppendMenuW(m, MF_STRING, 1, L"Open UE-MCP Launcher");
+  SetMenuDefaultItem(m, 1, FALSE);
+  if (!list.empty()) {
+    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    for (size_t i = 0; i < list.size(); ++i) AppendMenuW(m, MF_STRING, 100 + (UINT)i, tray::label(widen(list[i].name), list[i].running).c_str());
+  }
+  AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+  AppendMenuW(m, MF_STRING, 2, L"Quit UE-MCP Launcher");
+  POINT pt;
+  GetCursorPos(&pt);
+  SetForegroundWindow(gMain);
+  UINT cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, 0, gMain, nullptr);
+  DestroyMenu(m);
+  PostMessageW(gMain, WM_NULL, 0, 0);
+  if (cmd == 1) return showMain();
+  if (cmd == 2) {
+    DestroyWindow(gMain);
+    return;
+  }
+  if (cmd < 100 || cmd - 100 >= list.size()) return;
+  tray::Project p = list[cmd - 100];
+  std::thread([p] {
+    std::string why = ensureDaemon(p.key, widen(p.uproject));
+    if (why.empty()) {
+      json::Value r;
+      json::parse(callDaemon(p.key, "POST", "/v1/ext/studio/window", "{}"), r);
+      const json::Value* status = r.get("status");
+      if (status && status->n < 400) return;
+      why = status ? "Studio did not open (HTTP " + std::to_string((int)status->n) + ")." : str(r, "error");
+    }
+    auto* text = new std::wstring(widen(p.name + ": " + (why.empty() ? std::string("Studio did not open.") : why)));
+    if (!gMain || !PostMessageW(gMain, kTrayFailed, 0, reinterpret_cast<LPARAM>(text))) delete text;
+  }).detach();
+}
+
 /** One call from the page. Empty: it is answered later, from a worker. */
 std::string dispatch(int id, const std::string& method, const std::string& arg) {
   json::Value in;
@@ -1718,6 +1890,28 @@ std::string dispatch(int id, const std::string& method, const std::string& arg) 
     ShellExecuteW(nullptr, L"open", widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     return "true";
   }
+  if (method == "getbackground" || method == "setbackground") {
+    bool ok = true;
+    if (method == "setbackground") {
+      const json::Value* t = in.get("tray");
+      const json::Value* s = in.get("startup");
+      // Starting with Windows opens no window, so it needs the icon; turning the icon off turns that off too.
+      if (s && s->isBool() && s->b) ok = writeSetting(L"Tray", 1) && setStartsWithWindows(true);
+      else if (s && s->isBool()) ok = setStartsWithWindows(false);
+      if (t && t->isBool()) {
+        ok = writeSetting(L"Tray", t->b ? 1 : 0) && ok;
+        if (!t->b) ok = setStartsWithWindows(false) && ok;
+      }
+      if (trayOn()) showTray();
+      else hideTray();
+    }
+    json::Value v = json::Value::object();
+    v.set("ok", json::Value::boolean(ok));
+    v.set("tray", json::Value::boolean(trayOn()));
+    v.set("startup", json::Value::boolean(startsWithWindows()));
+    if (!ok) v.set("error", json::Value::str("Windows did not save the setting."));
+    return answer(v);
+  }
   if (method == "getchannel") {
     json::Value v = json::Value::object();
     v.set("channel", json::Value::str(channelName()));
@@ -1778,7 +1972,7 @@ const wchar_t* kShim = LR"JS((function () {
   });
   var names = ["getstate", "refreshnode", "report", "updateuemcp", "cachedreport", "job", "daemon", "live", "install", "startdaemon", "stopdaemon", "updatebridge",
     "installnode", "openstudio", "launcheditor", "status", "rebuild", "denyconsent", "addproject", "removeproject", "readlog", "openlog", "openfolder", "openurl",
-    "ides", "openide", "projectfiles", "reveal",
+    "ides", "openide", "projectfiles", "reveal", "getbackground", "setbackground",
     "getchannel", "setchannel", "appupdate", "newest", "setup", "launch", "close"];
   var app = {};
   names.forEach(function (name) {
@@ -1994,6 +2188,7 @@ std::wstring droppedPath(ICoreWebView2WebMessageReceivedEventArgs* args) {
 
 void bringToFront() {
   if (!gMain) return;
+  if (!IsWindowVisible(gMain)) ShowWindow(gMain, SW_SHOW);
   if (IsIconic(gMain)) ShowWindow(gMain, SW_RESTORE);
   SetForegroundWindow(gMain);
 }
@@ -2018,7 +2213,42 @@ LRESULT CALLBACK messageProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 LRESULT CALLBACK mainProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+  // Explorer restarted: the icon is gone with it, so it goes back.
+  static const UINT taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+  if (msg == taskbarCreated && taskbarCreated) {
+    gTrayShown = false;
+    if (gMode == Mode::App && trayOn()) showTray();
+    return 0;
+  }
   switch (msg) {
+    case kTrayMsg:
+      switch (LOWORD(lp)) {
+        case NIN_SELECT:
+        case NIN_KEYSELECT:
+          showMain();
+          return 0;
+        case WM_CONTEXTMENU:
+          trayMenu();
+          return 0;
+      }
+      return 0;
+    case kTrayFailed: {
+      std::unique_ptr<std::wstring> text(reinterpret_cast<std::wstring*>(lp));
+      trayNote(L"Studio did not open", *text);
+      return 0;
+    }
+    case WM_SYSCOMMAND:
+      // Closing the window from its title bar or Alt+F4 keeps the app in the notification area when that is on. Quit is on the icon's menu.
+      if ((wp & 0xFFF0) == SC_CLOSE && gMode == Mode::App && trayOn() && gTrayShown) {
+        ShowWindow(w, SW_HIDE);
+        if (!gTrayNoted && !readSetting(L"TrayNoted", 0)) {
+          gTrayNoted = true;
+          writeSetting(L"TrayNoted", 1);
+          trayNote(L"UE-MCP Launcher is still running", L"It stays here in the notification area. Turn this off in Settings, or quit from this icon's menu.");
+        }
+        return 0;
+      }
+      break;
     case WM_SIZE:
       resize();
       return 0;
@@ -2062,6 +2292,10 @@ LRESULT CALLBACK mainProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
       return 0;
     }
     case WM_TIMER:
+      if (wp == kTrayTimer) {
+        if (gTrayShown) showTray();
+        return 0;
+      }
       if (wp == kChangedTimer) {
         KillTimer(w, kChangedTimer);
         gFirstChange = 0;
@@ -2074,6 +2308,7 @@ LRESULT CALLBACK mainProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
       if (LOWORD(wp) != WA_INACTIVE && gWeb) gWeb->PostWebMessageAsJson(L"{\"appEvent\":\"focus\"}");
       break;
     case WM_DESTROY:
+      hideTray();
       if (gController) gController->Close();
       gController.Reset();
       gWeb.Reset();
@@ -2126,6 +2361,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     else if (a == L"/S" || a == L"/s") gSilent = true;
     else if (a == L"--uninstall") uninstall = true;
     else if (a == L"--uninstall-run") uninstallRunning = true;
+    else if (a == L"--background") gBackground = true;
     else if (a == L"--wait" && i + 1 < argc) waitPid = (DWORD)_wtoi(argv[++i]);
   }
   LocalFree(argv);
@@ -2185,8 +2421,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                           work.top + (work.bottom - work.top - h) / 2, w, h, nullptr, nullptr, instance, nullptr);
   if (!gMain) return 1;
   applyChrome();
-  ShowWindow(gMain, SW_SHOWNORMAL);
-  UpdateWindow(gMain);
+  if (gMode == Mode::App && trayOn()) showTray();
+  // Started with Windows: only the icon, until it or a second start asks for the window.
+  if (!(gBackground && gTrayShown)) {
+    ShowWindow(gMain, SW_SHOWNORMAL);
+    UpdateWindow(gMain);
+  }
   createWebView();
 
   MSG m;

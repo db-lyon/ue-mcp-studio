@@ -64,6 +64,8 @@ body { background: var(--bg); overflow: hidden; }
 
 .app-main { overflow-y: auto; padding: 28px 32px 40px; }
 .app-screen { max-width: 980px; margin: 0 auto; position: relative; }
+/* Settings' notification-area switches (#365). */
+.app-check { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
 /* A .uproject held over the list (#364). */
 .app-screen.app-dropping { outline: 2px dashed var(--accent); outline-offset: 6px; border-radius: 8px; }
 .app-drop-hint { position: sticky; top: 0; z-index: 5; margin-bottom: 12px; padding: 10px 14px; border-radius: 8px; background: var(--panel-2, var(--panel)); border: 1px solid var(--accent); text-align: center; }
