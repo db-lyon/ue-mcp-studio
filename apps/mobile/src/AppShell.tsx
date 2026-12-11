@@ -23,6 +23,7 @@ import { Banner, Button, font, PageGlow, T, useInsets, useSetTheme, useStyles, u
 import { Chat } from "./views/Chat";
 import { LiveButton, PieStatusContext, ViewportSheet, useOwnPieStatus } from "./chat/PieLive";
 import { SettingsHub } from "./views/SettingsHub";
+import { ChangesScreen } from "./views/Changes";
 import { sectionOf, type SettingsSection } from "./views/settings/sections";
 import { useUpdateCount } from "./views/Updates";
 import { FeedbackDialog } from "./views/Feedback";
@@ -45,7 +46,7 @@ import { LeaseBar, useLease } from "./held";
 // Ways out of the project the drawer offers at all times: the projects list and pairing.
 import { Exits } from "./exits";
 
-const TABS = ["Chat", "Settings"] as const;
+const TABS = ["Chat", "Changes", "Settings"] as const;
 type Tab = (typeof TABS)[number];
 
 const THEMES: StudioTheme[] = ["ue-mcp", "editor", "editor-orange"];
@@ -132,7 +133,7 @@ function Studio({ daemon, initial, onBack, device }: { daemon: ReturnType<typeof
     resetLocation(initial);
     // The phone has no Playtest Hub screens: a link to one opens the chat.
     const at = readLocation().tab;
-    return at === "Settings" ? "Settings" : "Chat";
+    return at === "Settings" || at === "Changes" ? at : "Chat";
   });
   const [section, setSection] = useState<SettingsSection | null>(() => sectionOf(readLocation().section));
   useEffect(() => writeLocation({ tab, section: tab === "Settings" ? section : null }), [tab, section]);
@@ -231,6 +232,7 @@ function Studio({ daemon, initial, onBack, device }: { daemon: ReturnType<typeof
           <View style={[s.main, s.padded]}>
             <ErrorBoundary what={tab} resetKey={tab}>
               {tab === "Settings" ? <SettingsHub daemon={daemon} section={section} onSection={setSection} onTheme={(x: StudioTheme) => THEMES.includes(x) && setTheme(x)} updates={updates} narrow /> : null}
+              {tab === "Changes" ? <ChangesScreen events={daemon.events.filter((e) => e.type === "studio.tool.finished" || e.type === "studio.changes.changed")} onSession={openChat} /> : null}
             </ErrorBoundary>
           </View>
         ) : null}

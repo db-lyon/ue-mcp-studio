@@ -304,7 +304,11 @@ describe("outside Settings, before /remote is typed", () => {
     [true, "free"],
   ] as const)("flag %s, %s: nothing of remote control, plans or upgrading", async (on, account) => {
     await open({ flag: on, account });
-    const text = document.body.textContent ?? "";
+    // The composer's session mode switch names Plan mode (#21), which is not a billing plan.
+    const page = document.body.cloneNode(true) as HTMLElement;
+    page.querySelectorAll(".mode-toggle").forEach((m) => m.remove());
+    const text = page.textContent ?? "";
+    expect(document.querySelector(".mode-toggle")).not.toBeNull();
     expect(text).not.toMatch(/remote/i);
     expect(text).not.toMatch(/Remote plan|Pro plan|Upgrade|plan/i);
     expect(document.querySelector(`a[href="${STUDIO_PLAN_URL}"]`)).toBeNull();

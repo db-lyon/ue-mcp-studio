@@ -17,8 +17,8 @@ import { listState, SWITCH_PROJECT, SWITCH_PROJECT_LABEL } from "@ue-mcp-studio/
 export { listState };
 
 /** The phone's tabs: the Playtest Hub is the computer's only, a recorded exception to the parity rule. */
-export type NavTab = "Chat" | "Settings";
-const TABS: NavTab[] = ["Chat", "Settings"];
+export type NavTab = "Chat" | "Changes" | "Settings";
+const TABS: NavTab[] = ["Chat", "Changes", "Settings"];
 
 
 const DRAWER_W = 304;
@@ -209,6 +209,7 @@ export function DrawerTool({ title, onPress, label }: { title: string; onPress: 
 function TabGlyph({ tab, color }: { tab: NavTab; color: string }) {
   const path = {
     Chat: "M3 4.5A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v5a1.5 1.5 0 0 1-1.5 1.5H7l-3 2.5V11h0.5A1.5 1.5 0 0 1 3 9.5z",
+    Changes: "M5 3v6.5M5 9.5a2 2 0 1 0 0 3.5M11 13V6.5M11 6.5a2 2 0 1 0 0-3.5M5 6h4",
     Settings: "M3 5h10M3 11h10M6 3.5v3M10 9.5v3",
   }[tab];
   return (

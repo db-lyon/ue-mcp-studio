@@ -11,6 +11,7 @@ import { FeedbackDialog } from "./views/Feedback";
 import { ShortcutsDialog } from "./views/Shortcuts";
 import { FileViewerProvider } from "./chat/FileViewer";
 import { ChatView } from "./views/Chat";
+import { ChangesView } from "./views/Changes";
 import { LiveButton, LiveProvider } from "./chat/PieLive";
 import { SettingsHub } from "./views/SettingsHub";
 import { sectionOf, type SettingsSection } from "./views/settings/sections";
@@ -41,7 +42,7 @@ import { Slot } from "./extensions/Slot";
 
 const NO_CTX = {};
 
-const TABS = ["Chat", "Playtests", "Settings"] as const;
+const TABS = ["Chat", "Changes", "Playtests", "Settings"] as const;
 // Playtests shows only with the Playtest Hub experiment on.
 const WITHOUT_PLAYTESTS: readonly (typeof TABS)[number][] = TABS.filter((t) => t !== "Playtests");
 type Tab = (typeof TABS)[number];
@@ -269,6 +270,7 @@ function Studio({ daemon }: { daemon: DaemonState }) {
                   // Before the setting has been read, nothing; with the hub off, the way to turn it on.
                   : experiments === null ? null
                   : <div className="hub-off muted"><p>The Playtest Hub is an experiment. Turn it on in Settings, Experiments.</p><button className="small-button" onClick={() => { setSection("experiments"); setTab("Settings"); }}>Open Experiments</button></div>)}
+                {tab === "Changes" && <ChangesView events={daemon.events.filter((e) => e.type === "studio.tool.finished" || e.type === "studio.changes.changed")} onSession={openChat} />}
                 {tab === "Settings" && <SettingsHub daemon={daemon} section={section} onSection={setSection} onTheme={(t: StudioTheme) => void applyTheme(t)} updates={updates} narrow={narrow} />}
               </ErrorBoundary>
             </main>

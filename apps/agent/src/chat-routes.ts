@@ -97,6 +97,7 @@ import { daemonWindowHost, registerWindowRoutes } from "./window-routes.js";
 import { editorLogTail } from "./editor-log.js";
 import { projectName } from "./window.js";
 import { registerQuickRoute } from "./quick.js";
+import { registerChangeRoutes } from "./changes.js";
 import { AssetResolver, editorBusy, missLine, openAsset, traceName } from "./asset-links.js";
 import { MentionSearch, SUPERSEDED } from "./mentions.js";
 import type { AssetRef } from "@ue-mcp-studio/shared";
@@ -1187,6 +1188,7 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
     return r;
   });
 
+  registerChangeRoutes(api, store);
   registerQuickRoute(api, {
     connected: () => route() !== null,
     create: (title, mode) => {
