@@ -13,6 +13,8 @@ const m = vi.hoisted(() => ({
 }));
 vi.mock("../../api", () => ({ api: m, ApiError: Error }));
 vi.mock("../../native", () => ({ inEditor: () => false, native: () => ({}) }));
+// The sessions backup card has its own test.
+vi.mock("./SessionsBackupCard", () => ({ SessionsBackupCard: () => null }));
 import { ProjectSection } from "./ProjectSection";
 
 afterEach(() => {

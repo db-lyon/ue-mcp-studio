@@ -5,7 +5,19 @@
  * dismissed.
  */
 import { Share } from "react-native";
-import { Directory } from "expo-file-system";
+import { Directory, File } from "expo-file-system";
+
+/** A file the owner picks, read as text: its name and text, or null when the picker was dismissed. */
+export async function pickTextFile(): Promise<{ name: string; text: string } | null> {
+  try {
+    const r = await File.pickFileAsync({ mimeTypes: ["application/json", "text/plain", "application/octet-stream"] });
+    if (r.canceled || !r.result) return null;
+    const f = r.result as File;
+    return { name: f.name, text: await f.text() };
+  } catch {
+    return null;
+  }
+}
 
 export async function saveToFolder(fileName: string, mimeType: string, text: string): Promise<string | null> {
   let dir: Directory;

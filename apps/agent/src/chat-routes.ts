@@ -98,6 +98,7 @@ import { editorLogTail } from "./editor-log.js";
 import { projectName } from "./window.js";
 import { registerQuickRoute } from "./quick.js";
 import { registerChangeRoutes } from "./changes.js";
+import { registerBackupRoutes } from "./session-backup.js";
 import { registerBlueprintReviewRoutes } from "./blueprint-review.js";
 import { AssetResolver, editorBusy, missLine, openAsset, traceName } from "./asset-links.js";
 import { MentionSearch, SUPERSEDED } from "./mentions.js";
@@ -1210,6 +1211,7 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
   });
 
   registerChangeRoutes(api, store);
+  registerBackupRoutes(api, store);
   registerBlueprintReviewRoutes(api, {
     connected: () => route() !== null,
     // A review reads; the session starts in Ask mode so it cannot change the Blueprint (#20).

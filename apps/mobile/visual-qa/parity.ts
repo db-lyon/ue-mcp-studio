@@ -146,6 +146,7 @@ export const PARITY: Record<string, ParityEntry> = {
   // A phone never runs an update; it shows the computer's held one as a banner with the same answers.
   "settings-update-held": {owner: "agent-b"},
   "settings-project-yaml": {owner: "agent-b", clicks: ["Advanced: ue-mcp.yml"], scroll: "Advanced"},
+  "settings-project-sessions": {owner: "agent-b", scroll: "Automatic backups"},
   "settings-general": {owner: "agent-b"},
   "settings-experiments": {owner: "agent-b"},
   "settings-experiments-on": {owner: "agent-b"},
