@@ -10,6 +10,7 @@ import { APP_VERSION, MIN_STUDIO, studioTooOld, versionsOf, type Versions } from
 import { RELAY, selected, transportFor, type Device } from "../relay";
 import { Banner, bannerText, Button, Card, font, labelFont, Loading, Panel, T, useTheme } from "../ui";
 import { Page, SectionLabel } from "./StudioPage";
+import { AppUpdateCard } from "./AppUpdateCard";
 
 /** One fact: its name in the label face, its value in mono beside it (versions read alike); a hairline under every one but the last. */
 function Line({ name, value, last, warn }: { name: string; value: string; last?: boolean; warn?: boolean }) {
@@ -64,6 +65,7 @@ export function About({ onBack, transport }: { onBack: () => void; transport?: (
         <Line name="Needs Studio" value={`${MIN_STUDIO} or newer`} />
         <Line name="Relay" value={RELAY.replace(/^https:\/\//, "")} last />
       </Card>
+      <AppUpdateCard />
       <SectionLabel>{device ? `Computer running ${device.name}` : "Your computer"}</SectionLabel>
       {versions ? (
         <Card style={{ paddingVertical: 4, paddingHorizontal: 14 }}>
