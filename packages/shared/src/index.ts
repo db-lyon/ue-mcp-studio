@@ -1175,3 +1175,4 @@ export * from "./plan.js";
 import type { SessionPlan } from "./plan.js";
 export * from "./changes.js";
 export * from "./node-links.js";
+export * from "./chat-export.js";

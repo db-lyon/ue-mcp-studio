@@ -62,6 +62,7 @@ export const PARITY: Record<string, ParityEntry> = {
   "guard-cards": {owner: "chat"},
   "ask-mode": {owner: "chat"},
   "fab-search": {owner: "chat"},
+  "chat-export": {owner: "chat", clicks: ["?Sessions*", "Session actions", "menuitem:Export"]},
   "changes-tab": {owner: "shell", clicks: ["?Open navigation", "?Changes", "Diff"]},
   "changes-revert-preview": {owner: "shell", clicks: ["?Open navigation", "?Changes", "Revert this session's changes"]},
   "plan-proposed": {owner: "chat"},

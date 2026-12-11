@@ -24,6 +24,8 @@ import type {
   SessionModel,
   SessionUpdate,
   ApprovalDecision,
+  ChatExport,
+  ChatExportFormat,
   BusyState,
   EditorLogTail,
   StudioRefusal,
@@ -138,6 +140,8 @@ export function studioApi(t: Transport) {
     sendQueuedNow: (id: string, qid: string) => send<{ sessionId: string }>("POST", `${session(id)}/queue/${enc(qid)}/now`),
     stop: (id: string) => send<void>("POST", `${session(id)}/stop`),
     saveDraft: (id: string, draft: string) => send<void>("PUT", `${session(id)}/draft`, { draft }),
+    /** A chat as Markdown or JSON, secrets redacted (#22). */
+    exportSession: (id: string, format: ChatExportFormat, stripFiles: boolean) => send<ChatExport>("GET", `${session(id)}/export?format=${format}${stripFiles ? "&files=strip" : ""}`),
     approve: (id: string, approvalId: string, decision: ApprovalDecision) => send<void>("POST", `${session(id)}/approvals/${enc(approvalId)}`, { decision }),
     dialogs: () => get<DialogsState>(`${S}/dialogs`),
     answerDialog: (id: string, answer: DialogAnswer) => send<void>("POST", `${S}/dialogs/${enc(id)}`, answer),

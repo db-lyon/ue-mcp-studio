@@ -3,6 +3,7 @@ import type { SessionSummary, SessionUpdate } from "@ue-mcp-studio/shared";
 import { listState, sessionLine } from "@ue-mcp-studio/client-core";
 import { api } from "../api";
 import { saveProjectNotify, useProjectNotify } from "../notify";
+import { ExportDialog } from "./ExportDialog";
 
 export { listState, sessionLine };
 
@@ -24,6 +25,7 @@ export function SessionRow({ s, selected, onOpen, onChanged }: {
   const [menu, setMenu] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [title, setTitle] = useState(s.title);
   const box = useRef<HTMLDivElement>(null);
   // Read when the menu first opens; the app has usually read it already for its notifications.
@@ -100,12 +102,14 @@ export function SessionRow({ s, selected, onOpen, onChanged }: {
               {muted ? "Unmute notifications" : "Mute notifications"}
             </button>
           )}
+          <button role="menuitem" className="session-export" onClick={() => { setMenu(false); setExporting(true); }}>Export</button>
           <button role="menuitem" onClick={() => { setMenu(false); void update({ archived: !s.archived }); }}>{s.archived ? "Restore" : "Archive"}</button>
           <button role="menuitem" className={`danger ${confirm ? "confirm" : ""}`} onClick={() => (confirm ? void remove() : setConfirm(true))}>
             {confirm ? "Are you sure?" : "Delete"}
           </button>
         </div>
       )}
+      {exporting && <ExportDialog sessionId={s.id} title={s.title} onClose={() => setExporting(false)} />}
     </div>
   );
 }
