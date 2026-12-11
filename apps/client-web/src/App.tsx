@@ -8,6 +8,7 @@ import { openDocs } from "./native";
 import { useUpdateCount } from "./views/Updates";
 import { UpdateRunner } from "./views/UpdateOverlay";
 import { FeedbackDialog } from "./views/Feedback";
+import { ShortcutsDialog } from "./views/Shortcuts";
 import { FileViewerProvider } from "./chat/FileViewer";
 import { ChatView } from "./views/Chat";
 import { LiveButton, LiveProvider } from "./chat/PieLive";
@@ -108,6 +109,7 @@ function Studio({ daemon }: { daemon: DaemonState }) {
     setTab("Settings");
   });
   const [feedback, setFeedback] = useState(false);
+  const [shortcuts, setShortcuts] = useState(false);
   const narrow = useMedia(NARROW);
   const [drawer, setDrawer] = useState(false);
   const [projectName, setProjectName] = useState<string | null>(null);
@@ -177,6 +179,7 @@ function Studio({ daemon }: { daemon: DaemonState }) {
       {!narrow && live}
       <button className="ghost docs-link" onClick={() => setFeedback(true)} title="Report a problem or suggest an idea">Feedback</button>
       <button className="ghost docs-link" onClick={() => void openDocs()} title="The ue-mcp documentation">Docs</button>
+      <button className="ghost docs-link" onClick={() => setShortcuts(true)} title="The editor's and the chat's keyboard shortcuts">Shortcuts</button>
       <VcsChip events={daemon.events.filter((e) => e.type === "studio.session.changed")} />
     </div>
   );
@@ -273,6 +276,7 @@ function Studio({ daemon }: { daemon: DaemonState }) {
         </div>
         <UpdateRunner streaming={daemon.streaming} events={daemon.events} />
         {feedback && <FeedbackDialog onClose={() => setFeedback(false)} />}
+        {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}
       </div>
     </FileViewerProvider>
   );

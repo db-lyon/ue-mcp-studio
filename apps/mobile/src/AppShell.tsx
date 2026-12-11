@@ -26,6 +26,7 @@ import { SettingsHub } from "./views/SettingsHub";
 import { sectionOf, type SettingsSection } from "./views/settings/sections";
 import { useUpdateCount } from "./views/Updates";
 import { FeedbackDialog } from "./views/Feedback";
+import { ShortcutsDialog } from "./views/Shortcuts";
 import { VcsChip } from "./screens/git/VcsChip";
 import { EditorBanner } from "./views/EditorBanner";
 import { DialogBanner } from "./views/DialogBanner";
@@ -145,6 +146,7 @@ function Studio({ daemon, initial, onBack, device }: { daemon: ReturnType<typeof
     setTab("Settings");
   });
   const [feedback, setFeedback] = useState(false);
+  const [shortcuts, setShortcuts] = useState(false);
   // Whether PIE runs, held once for the bar's Live button and the chat. A phone is always remote, so it may watch.
   const pie = useOwnPieStatus(viewportAllowed(true));
   // The live viewport over the current tab, from the bar's Live button, a Play In Editor card or a live playtest's Viewport;
@@ -249,9 +251,11 @@ function Studio({ daemon, initial, onBack, device }: { daemon: ReturnType<typeof
         <DrawerVcsChip />
         <DrawerTool title="Feedback" label="Report a problem or suggest an idea" onPress={() => setFeedback(true)} />
         <DrawerTool title="Docs" label="The ue-mcp documentation" onPress={() => void Linking.openURL("https://ue-mcp.com/docs/")} />
+        <DrawerTool title="Shortcuts" label="The editor's and the chat's keyboard shortcuts" onPress={() => setShortcuts(true)} />
         <DrawerExits />
       </NavDrawer>
       {feedback ? <FeedbackDialog onClose={() => setFeedback(false)} /> : null}
+      {shortcuts ? <ShortcutsDialog onClose={() => setShortcuts(false)} /> : null}
     </View>
     </PieStatusContext.Provider>
   );
