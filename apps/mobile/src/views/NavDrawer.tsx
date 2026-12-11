@@ -12,6 +12,7 @@ import Svg, { Path } from "react-native-svg";
 import type { SessionSummary } from "@ue-mcp-studio/shared";
 import { font, T, useInsets, useStyles, useTheme, type Theme } from "../ui";
 import { useProjectNav } from "../nav";
+import { SessionDot } from "../chat/SessionRow";
 import { listState, SWITCH_PROJECT, SWITCH_PROJECT_LABEL } from "@ue-mcp-studio/client-core";
 export { listState };
 
@@ -159,7 +160,7 @@ export function NavDrawer({ open, onClose, tab, session, updates, onTab, onSessi
           {recent?.map((x) => {
             const state = listState(x);
             const active = tab === "Chat" && x.id === session;
-            const dot = state === "running" ? t.c.accent : state === "waiting" || state === "needs-you" ? t.c.warn : state === "error" ? t.c.bad : null;
+            const dot = state === "running" ? t.c.accent : state === "waiting" ? t.c.warn : state === "error" ? t.c.bad : null;
             return (
               <Pressable
                 key={x.id}
@@ -168,7 +169,7 @@ export function NavDrawer({ open, onClose, tab, session, updates, onTab, onSessi
                 onPress={pick(() => onSession(x.id))}
                 style={({ pressed }) => [s.item, s.session, active && s.active, pressed && !active && s.pressed]}
               >
-                {dot ? <View style={[s.dot, { backgroundColor: dot }]} /> : null}
+                {state === "needs-you" ? <SessionDot state={state} /> : dot ? <View style={[s.dot, { backgroundColor: dot }]} /> : null}
                 <T numberOfLines={1} style={[s.sessionText, active && { color: t.c.text }]}>
                   {x.title || "Untitled"}
                 </T>

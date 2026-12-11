@@ -57,6 +57,8 @@ describe("SessionRow", () => {
   it("says a session waits on the user's approval, and offers Restore on an archived one", () => {
     renderInProject(<SessionRow s={summary({ awaiting: 2, archived: true })} selected onOpen={() => undefined} onChanged={() => undefined} />);
     expect(screen.getByText("Waiting on your approval of 2 calls")).toBeTruthy();
+    // Its own badge, apart from the running dot (#546).
+    expect(screen.getByLabelText("Needs your input")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Session actions"));
     expect(screen.getByLabelText("Restore")).toBeTruthy();
   });

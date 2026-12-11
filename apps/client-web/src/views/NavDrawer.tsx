@@ -94,7 +94,7 @@ export function NavDrawer({ open, onClose, tab, session, updates, playtestsWaiti
               onClick={pick(() => onSession(s.id))}
               title={s.awaiting ? `${s.title}, waiting on your approval` : s.title}
             >
-              <span className="session-dot" />
+              <span className="session-dot" aria-hidden />
               <span className="drawer-session-title">{s.title || "Untitled"}</span>
             </button>
           ))}

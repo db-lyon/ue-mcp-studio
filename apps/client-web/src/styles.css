@@ -907,6 +907,9 @@ button.small-button { padding: 0 4px; height: auto; font-size: inherit; }
 .status-running .session-dot { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
 .status-waiting .session-dot, .status-needs-you .session-dot { background: var(--warn); animation: pulse 2s ease-in-out infinite; }
 .status-error .session-dot { background: var(--bad); }
+/* Needs the user: a larger, still badge with a "!", so it never reads as the running dot beside it (#546). */
+.status-needs-you .session-dot { position: relative; flex-shrink: 0; width: 14px; height: 14px; margin: 0 6px 0 0; vertical-align: -2px; animation: none; }
+.status-needs-you .session-dot::after { content: "!"; position: absolute; inset: 0; display: grid; place-items: center; font: 800 10px/1 var(--sans); color: #1b1300; }
 @media (prefers-reduced-motion: reduce) { .session-dot { animation: none !important; } }
 
 /* Files added to the message being written */
