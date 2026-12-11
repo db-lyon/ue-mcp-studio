@@ -364,12 +364,24 @@ std::wstring channelUeMcp() {
 }
 
 /**
+ * The file UE_MCP_APP_PACKAGE names when that file is missing, else "": the
+ * override is then ignored and the page says so, naming the variable and the path.
+ */
+std::wstring missingDevPackage() {
+  std::wstring dev = env(L"UE_MCP_APP_PACKAGE");
+  std::wstring file = job::localPackagePath(dev);
+  return !file.empty() && !exists(file) ? file : L"";
+}
+
+/**
  * The ue-mcp spec to run: the channel's exact version, else its tag.
- * UE_MCP_APP_PACKAGE names another spec, such as a local ue-mcp tarball, for development.
+ * UE_MCP_APP_PACKAGE names another spec, such as a local ue-mcp tarball, for
+ * development; one that names a file that is not there is ignored, so a stale
+ * override does not break every project.
  */
 std::wstring resolvedSpec() {
   std::wstring dev = env(L"UE_MCP_APP_PACKAGE");
-  if (!dev.empty() && dev.find_first_of(L"\"%^&|<> ") == std::wstring::npos) return dev;
+  if (!dev.empty() && dev.find_first_of(L"\"%^&|<> ") == std::wstring::npos && missingDevPackage().empty()) return dev;
   std::wstring exact = channelUeMcp();
   return job::spec(channelTag(), exact);
 }
@@ -1371,6 +1383,13 @@ std::string state() {
   v.set("winget", json::Value::boolean(!searchPath(L"winget.exe").empty()));
   v.set("channel", json::Value::str(narrow(channelTag())));
   v.set("installDir", json::Value::str(narrow(installDir())));
+  // A developer override that names a file no longer there: ignored, and the page says which.
+  if (std::wstring missing = missingDevPackage(); !missing.empty()) {
+    json::Value d = json::Value::object();
+    d.set("variable", json::Value::str("UE_MCP_APP_PACKAGE"));
+    d.set("path", json::Value::str(narrow(missing)));
+    v.set("devPackageMissing", d);
+  }
   Installed rec;
   if (installedRecord(rec)) {
     json::Value i = json::Value::object();

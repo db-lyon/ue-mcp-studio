@@ -14,6 +14,8 @@ export interface HostState {
   installed: { version: string; dir: string } | null;
   /** This exe against the installed one. */
   compare?: "newer" | "same" | "older";
+  /** A developer override naming a file that is not there: the app ignores it and runs the channel's ue-mcp. */
+  devPackageMissing?: { variable: string; path: string };
 }
 
 export interface ReportAnswer {
