@@ -610,6 +610,35 @@ describe("the UE-MCP app's Projects", () => {
     expect(document.querySelector(".app-update-all")).toBeNull();
   });
 
+  it("shows a project's health: the editor's bridge, the last crash, and a diagnostics bundle (#367)", async () => {
+    const h = fakeHost();
+    const status = vi.fn(async () => ({
+      ok: true,
+      report: JSON.stringify({ project: { name: "ue_mcp", engine: "5.7" }, plugin: {}, problems: [], editor: { running: true, instances: [{ pid: 4242, port: 9877, state: "ready", alive: true, startedAt: "2026-12-11T00:00:00Z" }, { pid: 17, port: 9878, state: null, alive: false, startedAt: null }] } }),
+    }));
+    const lastcrash = vi.fn(async () => ({ ok: true, crash: { name: "UECC-Windows-1", at: "2026-12-10T20:00:00Z", message: "Assertion failed: Ptr != nullptr", dir: "C:\\work\\ue-mcp\\tests\\ue_mcp\\Saved\\Crashes\\UECC-Windows-1" } }));
+    const diagnostics = vi.fn(async (_: { key: string; uproject: string; status?: string }) => ({ ok: true, path: "C:\\Users\\d\\AppData\\Local\\UE-MCP\\diagnostics\\ue-mcp-diagnostics-ue_mcp-20261211-010203.zip" }));
+    const openfolder = vi.fn(async () => true);
+    Object.assign(h, { status, lastcrash, diagnostics, openfolder });
+    render(<App />);
+    await projectRows();
+    fireEvent.click(screen.getAllByTitle("Details for ue_mcp")[0]);
+    const card = (await waitFor(() => document.querySelector<HTMLElement>(".app-health")!)) as HTMLElement;
+    await within(card).findByText("9877");
+    expect(within(card).getByText("ready")).toBeTruthy();
+    expect(within(card).getByText("Gone, stale lockfile")).toBeTruthy();
+    await within(card).findByText(/Assertion failed: Ptr != nullptr/);
+    fireEvent.click(within(card).getByRole("button", { name: "Open the crash folder" }));
+    expect(openfolder).toHaveBeenCalledWith({ path: "C:\\work\\ue-mcp\\tests\\ue_mcp\\Saved\\Crashes\\UECC-Windows-1" });
+    fireEvent.click(within(card).getByRole("button", { name: "Diagnostics bundle" }));
+    await within(card).findByRole("status");
+    const sent = diagnostics.mock.calls[0][0];
+    expect(sent.key).toBe(withStudio.key);
+    expect(JSON.parse(sent.status!).editor.instances[0].port).toBe(9877);
+    fireEvent.click(within(card).getByRole("button", { name: "Show in folder" }));
+    expect(openfolder).toHaveBeenLastCalledWith({ path: "C:\\Users\\d\\AppData\\Local\\UE-MCP\\diagnostics" });
+  });
+
   it("keeps the channel and UE-MCP's own update in Settings", async () => {
     fakeHost();
     render(<App initial="settings" />);

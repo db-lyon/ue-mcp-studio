@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { Machine } from "./App";
-import { host } from "./native";
+import { host, type LastCrash } from "./native";
 import { BRIDGE_MODE_NAME, FIRST_BINARY_ENGINE, actionsOf, bridgeModeLine, bridgeModeOf, bridgeModes, channelLabel, defaultBridgeMode, engineBlocked, listReadAt, nameHint, running, updateHow, updatesOf, uptime, type BridgeMode, type MachineProject } from "./model";
-import { connectedTo, installing, projectActions, useWorks } from "./actions";
+import { connectedTo, installing, projectActions, useInstallReport, useWorks } from "./actions";
 import { useBusy } from "./busy";
 import { Busy } from "./BusyLabel";
 import { Unverified } from "./Unverified";
@@ -108,6 +108,8 @@ export function ProjectDetail({ p, m, onBack }: { p: MachineProject; m: Machine;
       <BridgeCard p={p} act={act} work={work} mode={bridge} onMode={setBridge} busy={busy && !mine} />
 
       {p.ueMcp.setUp && <DaemonCard p={p} m={m} act={act} work={work} />}
+
+      {p.ueMcp.setUp && <HealthCard p={p} m={m} />}
 
       <div className="app-card">
         <div className="app-card-head"><h2>Editor</h2></div>
@@ -216,6 +218,84 @@ function DaemonCard({ p, m, act, work }: { p: MachineProject; m: Machine; act: R
         </div>
       )}
       <DaemonLog id={p.key} />
+    </div>
+  );
+}
+
+/**
+ * Health (#367): the editor and its bridge as ue-mcp's install report sees
+ * them (each instance's pid, bridge port and state, from its lockfile), the
+ * newest crash Unreal wrote for the project, and one zip of the logs and
+ * reports for a bug report. Nothing is said until it has been read.
+ */
+function HealthCard({ p, m }: { p: MachineProject; m: Machine }) {
+  const report = useInstallReport(p, m.readAt);
+  const [crash, setCrash] = useState<LastCrash | null | undefined>(undefined);
+  const [bundle, setBundle] = useState<{ path?: string; error?: string } | null>(null);
+  const [making, run] = useBusy();
+  useEffect(() => {
+    setCrash(undefined);
+    const call = host()?.lastcrash;
+    if (!call) return setCrash(null);
+    void call({ uproject: p.uproject }).then((r) => setCrash(r?.ok ? r.crash ?? null : null), () => setCrash(null));
+  }, [p.key, m.readAt]);
+  const canBundle = !!host()?.diagnostics;
+  const make = () =>
+    void run(async () => {
+      setBundle(null);
+      const r = await host()!.diagnostics!({ key: p.key, uproject: p.uproject, ...(report ? { status: JSON.stringify(report) } : {}) });
+      setBundle(r.ok ? { path: r.path } : { error: r.error ?? "The bundle was not written." });
+    });
+  // An older ue-mcp's report may have no editor block: nothing is known about the bridge then.
+  const editor = report?.editor ?? null;
+  const instances = editor?.instances ?? [];
+  return (
+    <div className="app-card app-health">
+      <div className="app-card-head">
+        <h2>Health</h2>
+        <span className="spacer" />
+        {canBundle && <button className="ghost small" disabled={making} onClick={make}>{making ? <Busy>Making the bundle</Busy> : "Diagnostics bundle"}</button>}
+      </div>
+      <div className="small app-installs-head">Editor and bridge</div>
+      {!report ? (
+        <p className="dim small"><Busy>Reading ue-mcp's report</Busy></p>
+      ) : !editor ? (
+        <p className="dim small">This project's ue-mcp does not report the editor's bridge. Update it to see it here.</p>
+      ) : instances.length === 0 ? (
+        <p className="dim small">{editor.running ? "Unreal is open, and its bridge has not written a lockfile yet." : "Unreal is not running this project, so no bridge is listening."}</p>
+      ) : (
+        <table className="app-table">
+          <thead><tr><th>Editor pid</th><th>Bridge port</th><th>State</th><th>Started</th></tr></thead>
+          <tbody>
+            {instances.map((x) => (
+              <tr key={`${x.pid}-${x.port}`}>
+                <td className="mono">{x.pid}</td>
+                <td className="mono">{x.port}</td>
+                <td>{x.alive ? x.state ?? "running" : <span className="pill warn">Gone, stale lockfile</span>}</td>
+                <td className="dim">{x.startedAt ? new Date(x.startedAt).toLocaleString() : "unknown"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <div className="small app-installs-head">Last crash</div>
+      {crash === undefined ? (
+        <p className="dim small"><Busy>Looking in Saved\Crashes</Busy></p>
+      ) : crash === null ? (
+        <p className="dim small">{host()?.lastcrash ? "Unreal has written no crash report for this project." : "This UE-MCP Launcher is too old to read crash reports. Update it in Settings."}</p>
+      ) : (
+        <div className="small">
+          <div>{new Date(crash.at).toLocaleString()}{crash.message ? `: ${crash.message}` : ""}</div>
+          <button className="ghost small" onClick={() => void host()?.openfolder({ path: crash.dir })}>Open the crash folder</button>
+        </div>
+      )}
+      {bundle?.path && (
+        <div className="banner ok small" role="status">
+          Saved {bundle.path}. It holds the daemon and editor logs, the newest crash, and ue-mcp's reports, with the daemon's token removed.{" "}
+          <button className="ghost small" onClick={() => void host()?.openfolder({ path: bundle.path!.replace(/[\\/][^\\/]+$/, "") })}>Show in folder</button>
+        </div>
+      )}
+      {bundle?.error && <div className="banner bad small" role="alert">{bundle.error}</div>}
     </div>
   );
 }
