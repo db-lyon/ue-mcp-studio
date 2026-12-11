@@ -8,7 +8,7 @@
 import { useBack } from "../../back";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
-import { editorBanner, editorSteps, stepFailed, type EditorBannerState } from "@ue-mcp-studio/client-core";
+import { editorBanner, editorChip, editorSteps, stepFailed, type EditorBannerState } from "@ue-mcp-studio/client-core";
 import { Button, T, font, useInsets, useTheme } from "../../ui";
 import { Spinner } from "../../ui/Spinner";
 import { monoFont, warnBanner } from "../../ui/type";
@@ -27,7 +27,9 @@ function useEditorBanner(daemon?: ShellDaemon) {
   const [stopping, setStopping] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const state = editorBanner(busy, { now: now(), streaming: daemon ? daemon.streaming : project.live === "live", healthKnown: !!health.raw, connected: !!health.editors[0]?.connected });
+  const seen = { streaming: daemon ? daemon.streaming : project.live === "live", healthKnown: !!health.raw, connected: !!health.editors[0]?.connected };
+  const state = editorBanner(busy, { now: now(), ...seen });
+  const chip = editorChip(state, seen);
   const stop = () => {
     setStopping(true);
     api.stopBusy().then(() => setError(null), (e: Error) => setError(e.message)).finally(() => setStopping(false));
@@ -43,7 +45,7 @@ function useEditorBanner(daemon?: ShellDaemon) {
       (e: Error) => setError(e.message),
     ).finally(() => setStarting(false));
   };
-  return { state, stopping, starting, error, stop, start };
+  return { state, chip, stopping, starting, error, stop, start };
 }
 
 type Banner = ReturnType<typeof useEditorBanner>;
@@ -133,7 +135,19 @@ export function EditorChip({ top, animate = true, daemon }: { top?: number; anim
   useEffect(() => {
     if (!state) setOpen(false);
   }, [state]);
-  if (!state) return null;
+  const wordsFont = t.editor ? font(t, "sans", 400, 11, 1.4) : { ...font(t, "mono", 500, 10.5, 1.4), letterSpacing: 0.63, textTransform: "uppercase" as const };
+  if (!state) {
+    // Idle: the chip keeps its place as Editor ready, so the next busy call changes its words and moves nothing (#547).
+    if (!b.chip) return null;
+    return (
+      <View style={s.wrap}>
+        <View testID="editor-chip" accessibilityRole="text" accessibilityLabel="Editor state" accessibilityValue={{ text: b.chip.words }} style={[s.chip, { borderRadius: t.editor ? 4 : 999, borderColor: t.c.lineStrong }]}>
+          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: t.c.ok }} />
+          <Text numberOfLines={1} style={[wordsFont, { color: t.c.muted }]}>{b.chip.words}</Text>
+        </View>
+      </View>
+    );
+  }
   const tone = state.kind === "off" ? "warn" : "busy";
   const words = state.kind === "off" ? (b.starting ? "Starting" : state.chip) : state.chip;
   const press = () => {
@@ -153,7 +167,7 @@ export function EditorChip({ top, animate = true, daemon }: { top?: number; anim
         style={[s.chip, { borderRadius: t.editor ? 4 : 999, borderColor: tone === "warn" ? t.c.warnPill.replace(/[\d.]+\)$/, "0.4)") : t.c.lineStrong }]}
       >
         {tone === "busy" ? <Pulse color={t.c.warn} animate={animate} /> : <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: t.c.warn }} />}
-        <Text numberOfLines={1} style={[t.editor ? font(t, "sans", 400, 11, 1.4) : { ...font(t, "mono", 500, 10.5, 1.4), letterSpacing: 0.63, textTransform: "uppercase" }, { color: tone === "warn" ? t.c.warnText : t.c.muted }]}>
+        <Text numberOfLines={1} style={[wordsFont, { color: tone === "warn" ? t.c.warnText : t.c.muted }]}>
           {words}
         </Text>
       </Pressable>
@@ -170,7 +184,8 @@ export function EditorChip({ top, animate = true, daemon }: { top?: number; anim
 
 const s = StyleSheet.create({
   wrap: { flexDirection: "row", flexShrink: 0 },
-  chip: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 3, paddingHorizontal: 9, borderWidth: 1, borderRadius: 999, minHeight: 44, backgroundColor: "transparent" },
+  // A minimum width from Editor ready to Editor busy 0:12, so the words change and the bar does not move (`.chip.editor-chip`).
+  chip: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 3, paddingHorizontal: 9, borderWidth: 1, borderRadius: 999, minHeight: 44, minWidth: 147, backgroundColor: "transparent" },
   pop: { position: "absolute", left: 6, right: 6, borderRadius: 8, boxShadow: "0px 12px 32px rgba(0, 0, 0, 0.45)" } as object,
   banner: { flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap", paddingVertical: 9, paddingHorizontal: 12, borderWidth: 1, borderRadius: 8 },
   text: { flexGrow: 1, flexShrink: 1, flexBasis: 220, minWidth: 0 },

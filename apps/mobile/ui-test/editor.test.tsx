@@ -20,10 +20,11 @@ function api(busy: Record<string, unknown>, connected = true) {
 }
 
 describe("EditorChip", () => {
-  it("shows nothing while the editor is connected and idle", async () => {
+  it("holds its place as Editor ready while the editor is connected and idle (#547)", async () => {
     renderInProject(<EditorChip />, api({}));
     await settle();
-    expect(screen.queryByTestId("editor-chip")).toBeNull();
+    expect(screen.getByTestId("editor-chip").textContent).toBe("Editor ready");
+    expect(screen.queryByRole("button", { name: "Editor state" })).toBeNull();
   });
 
   it("says the editor is off, opens the banner and starts it", async () => {

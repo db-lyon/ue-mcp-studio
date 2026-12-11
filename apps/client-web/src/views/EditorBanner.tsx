@@ -6,12 +6,12 @@
  * knows the calls in flight without asking the editor, so it shows while the
  * editor cannot answer.
  *
- * `compact` (the top bar at narrow widths) shows the same state as a chip,
+ * `compact` (the top bar, at every width) shows the same state as a chip,
  * a dot and a word or two, whose press opens the full banner under it.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { BusyCall, BusyState, EditorOperation, EditorOperationFailure } from "@ue-mcp-studio/shared";
-import { editorBanner, editorSteps, stepFailed } from "@ue-mcp-studio/client-core";
+import { editorBanner, editorChip, editorSteps, stepFailed } from "@ue-mcp-studio/client-core";
 import { api } from "../api";
 import type { DaemonState } from "../state";
 
@@ -43,6 +43,13 @@ function useBusy(daemon: DaemonState): { calls: BusyCall[]; operation: EditorOpe
   return { calls: state.calls, operation: state.operation, failure: state.failure, now: () => Date.now() + state.offset };
 }
 
+/**
+ * `compact` is the top bar's chip, at every width: it stays in its place
+ * from the moment the editor's state is known, Editor ready while idle, so a
+ * busy call changes its words and never moves the page (#547). Without
+ * `compact`, the full banner under the bar, which only the not-running state
+ * with its Start takes: busy and operations show in the chip.
+ */
 export function EditorBanner({ daemon, compact = false }: { daemon: DaemonState; compact?: boolean }) {
   const { calls, operation, failure, now } = useBusy(daemon);
   const [stopping, setStopping] = useState(false);
@@ -71,8 +78,14 @@ export function EditorBanner({ daemon, compact = false }: { daemon: DaemonState;
   };
 
   const editor = daemon.health?.editors[0];
-  const state = editorBanner({ calls, operation, failure, offset: 0 }, { now: now(), streaming: daemon.streaming, healthKnown: !!daemon.health, connected: !!editor?.connected });
+  const seen = { streaming: daemon.streaming, healthKnown: !!daemon.health, connected: !!editor?.connected };
+  const state = editorBanner({ calls, operation, failure, offset: 0 }, { now: now(), ...seen });
+  if (compact && !state) {
+    const idle = editorChip(null, seen);
+    return idle ? <span className="editor-chip-wrap"><span className="chip editor-chip ok" role="status">{idle.words}</span></span> : null;
+  }
   if (!state) return null;
+  if (!compact && state.kind !== "off") return null;
   if (state.kind === "operation") {
     return frame(state.chip, "busy",
       <div className="banner warn editor-banner" role="status">

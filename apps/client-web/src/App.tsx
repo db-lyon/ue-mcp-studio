@@ -216,6 +216,7 @@ function Studio({ daemon }: { daemon: DaemonState }) {
               {/* A paired browser at full width: the open project and the way to every other one, where the drawer has them when narrow. */}
               {remote && <BarProjectSwitch name={projectName} onSwitch={switchProject} />}
               {tools}
+              <EditorBanner daemon={daemon} compact />
             </>
           )}
         </header>
