@@ -25,6 +25,22 @@ export function mark(size) {
   return { w: size, h: size, px };
 }
 
+/**
+ * The UE-MCP app's mark: Studio's turned inside out, an orange tile with a
+ * dark dot, so the app and Studio's window tell apart on the taskbar (#613).
+ */
+export function launcherMark(size) {
+  const { w, h, px } = mark(size);
+  for (let i = 0; i < px.length; i += 4) {
+    // Where Studio's mark is dark tile, orange; where it is the orange dot, dark.
+    const dotA = (px[i] - 0x13) / (0xe8 - 0x13);
+    px[i] = 0xe8 + (0x13 - 0xe8) * dotA;
+    px[i + 1] = 0x72 + (0x13 - 0x72) * dotA;
+    px[i + 2] = 0x0c + (0x12 - 0x0c) * dotA;
+  }
+  return { w, h, px };
+}
+
 const CRC = new Int32Array(256).map((_, n) => {
   let c = n;
   for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
@@ -60,8 +76,8 @@ export function png({ w, h, px }) {
 }
 
 /** An .ico of PNG entries, which Windows Vista and later read at every size. */
-export function ico(sizes = [16, 20, 24, 32, 40, 48, 64, 256]) {
-  const images = sizes.map((s) => png(mark(s)));
+export function ico(sizes = [16, 20, 24, 32, 40, 48, 64, 256], draw = mark) {
+  const images = sizes.map((s) => png(draw(s)));
   const head = Buffer.alloc(6 + 16 * sizes.length);
   head.writeUInt16LE(1, 2);
   head.writeUInt16LE(sizes.length, 4);

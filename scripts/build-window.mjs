@@ -15,7 +15,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { ico } from "./studio-mark.mjs";
+import { ico, launcherMark } from "./studio-mark.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const APP = path.join(ROOT, "apps", "window");
@@ -91,14 +91,15 @@ fs.copyFileSync(path.join(sdk, "LICENSE.txt"), path.join(OUT, "WebView2-LICENSE.
 console.log(`built ${path.relative(ROOT, exe)} ${version}`);
 
 // UE-MCP.exe, the app and its setup: the same host, with the app's page from
-// apps/client-web/dist-app compiled in as resources, Studio's mark as its icon,
-// and version information Windows shows in its properties and uninstall list.
+// apps/client-web/dist-app compiled in as resources, its own mark as its icon
+// (Studio's inside out, so the two tell apart on the taskbar), and version
+// information Windows shows in its properties and uninstall list.
 const appUi = path.join(ROOT, "apps", "client-web", "dist-app");
 if (!fs.existsSync(path.join(appUi, "app.html"))) throw new Error("no apps/client-web/dist-app/app.html: build client-web first (npm run build -w @ue-mcp-studio/client-web)");
 const appBuild = path.join(obj, "app");
 fs.rmSync(appBuild, { recursive: true, force: true });
 fs.mkdirSync(appBuild, { recursive: true });
-fs.writeFileSync(path.join(appBuild, "studio.ico"), ico());
+fs.writeFileSync(path.join(appBuild, "app.ico"), ico(undefined, launcherMark));
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
   ".png": "image/png", ".woff2": "font/woff2", ".woff": "font/woff", ".json": "application/json", ".ico": "image/x-icon", ".webp": "image/webp" };
 const files = [];
@@ -113,7 +114,7 @@ walk(appUi);
 const rcPath = (p) => p.replace(/\\/g, "\\\\");
 const [major, minor, patch] = version.split("-")[0].split(".").map((n) => Number(n) || 0);
 const rc = [
-  `1 ICON "${rcPath(path.join(appBuild, "studio.ico"))}"`,
+  `1 ICON "${rcPath(path.join(appBuild, "app.ico"))}"`,
   ...files.map((f, i) => `${101 + i} RCDATA "${rcPath(f)}"`),
   "1 VERSIONINFO",
   `FILEVERSION ${major},${minor},${patch},0`,
