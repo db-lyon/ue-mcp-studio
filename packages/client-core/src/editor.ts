@@ -112,6 +112,20 @@ export type EditorBannerState =
   | { kind: "busy"; stopped: boolean; stoppable: boolean; call: string; more: number; client: string | null; elapsed: string; chip: string }
   | { kind: "off"; failure: EditorOperationFailure | null; title: string; chip: string };
 
+/**
+ * The editor's chip in the top bar: always in the same place once the
+ * editor's state is known, so a call that starts and ends changes its words
+ * and dot and never moves the page (#547). Ready only on a live stream whose
+ * health says connected; until then, nothing.
+ */
+export type EditorChipState = { words: string; tone: "ok" | "busy" | "warn" };
+
+export function editorChip(state: EditorBannerState | null, o: { streaming: boolean; healthKnown: boolean; connected: boolean }): EditorChipState | null {
+  if (state) return { words: state.chip, tone: state.kind === "off" ? "warn" : "busy" };
+  if (o.streaming && o.healthKnown && o.connected) return { words: "Editor ready", tone: "ok" };
+  return null;
+}
+
 export function editorBanner(busy: BusyView, o: { now: number; streaming: boolean; healthKnown: boolean; connected: boolean }): EditorBannerState | null {
   // A restart or rebuild the daemon runs: the editor is meant to be down, so no Start.
   if (busy.operation) {

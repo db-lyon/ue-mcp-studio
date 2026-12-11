@@ -1429,9 +1429,15 @@ label.row.toggle > input[type="checkbox"], label.row.toggle > input[type="radio"
   .view-chat .composer textarea { width: 100%; }
 }
 
-/* The editor's state as a chip in the narrow top bar; a press opens the full banner under the bar. */
+/* The editor's state as a chip in the top bar; a press opens the full banner under the bar. It holds its
+   place and a minimum width from Editor ready to Editor busy 0:12, so a call never moves the bar or the page. */
 .editor-chip-wrap { display: inline-flex; flex-shrink: 0; }
+.chip.editor-chip { min-width: 14em; justify-content: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
 button.chip.editor-chip { height: auto; cursor: pointer; background: transparent; }
+@media (min-width: 761px) {
+  .editor-chip-wrap { position: relative; margin-left: 8px; }
+  .editor-chip-wrap .editor-pop { left: auto; right: 0; width: min(520px, calc(100vw - 12px)); }
+}
 .chip.editor-chip.warn { color: var(--warn-text); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
 .chip.editor-chip.busy::before { background: var(--warn); animation: pulse 1.2s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .chip.editor-chip.busy::before { animation: none; } }

@@ -55,7 +55,8 @@ describe("the editor banner", () => {
   it("shows the call the editor is busy with, its time, and a Stop that stops the turn", async () => {
     const now = Date.now();
     const posted = stubFetch({ now, calls: [{ id: 1, category: "editor", action: "execute_python", startedAt: now - 12_000, source: "studio", sessionId: "s1", stopped: false }] });
-    render(<EditorBanner daemon={daemon(true)} />);
+    render(<EditorBanner daemon={daemon(true)} compact />);
+    fireEvent.click(await screen.findByRole("button", { name: /Editor busy/ }));
     await screen.findByText("Editor busy:");
     expect(screen.getByText("editor(execute_python)")).toBeTruthy();
     expect(screen.getByText("0:12")).toBeTruthy();
@@ -67,9 +68,10 @@ describe("the editor banner", () => {
     const now = Date.now();
     stubFetch({ now, calls: [] });
     const event = (calls: BusyState["calls"], id: number): DaemonEvent => ({ id, type: "studio.busy.changed", at: "", data: { now, calls } as unknown as Record<string, unknown> });
-    const { rerender, container } = render(<EditorBanner daemon={daemon(true)} />);
-    await waitFor(() => expect(container.textContent).toBe(""));
-    rerender(<EditorBanner daemon={daemon(true, [event([{ id: 2, category: "pcg", action: "generate", startedAt: now - 5_000, source: "studio", sessionId: "s1", stopped: true }], 1)])} />);
+    const { rerender } = render(<EditorBanner daemon={daemon(true)} compact />);
+    await screen.findByText("Editor ready");
+    rerender(<EditorBanner daemon={daemon(true, [event([{ id: 2, category: "pcg", action: "generate", startedAt: now - 5_000, source: "studio", sessionId: "s1", stopped: true }], 1)])} compact />);
+    fireEvent.click(await screen.findByRole("button", { name: /Stopping/ }));
     await screen.findByText("Stopped.");
     expect(screen.getByText("The editor is finishing pcg(generate).")).toBeTruthy();
     expect(screen.queryByText("Stop")).toBeNull();
@@ -78,12 +80,13 @@ describe("the editor banner", () => {
   it("does not call a short call busy, and has no Stop for another client's call", async () => {
     const now = Date.now();
     stubFetch({ now, calls: [{ id: 3, category: "level", action: "get_outliner", startedAt: now - 100, source: "client", client: "cursor", stopped: false }] });
-    const { container } = render(<EditorBanner daemon={daemon(true)} />);
+    const { container } = render(<EditorBanner daemon={daemon(true)} compact />);
     await new Promise((r) => setTimeout(r, 50));
-    expect(container.textContent).toBe("");
+    expect(container.textContent).toBe("Editor ready");
     cleanup();
     stubFetch({ now, calls: [{ id: 3, category: "level", action: "get_outliner", startedAt: now - 3_000, source: "client", client: "cursor", stopped: false }] });
-    render(<EditorBanner daemon={daemon(true)} />);
+    render(<EditorBanner daemon={daemon(true)} compact />);
+    fireEvent.click(await screen.findByRole("button", { name: /Editor busy/ }));
     await screen.findByText("Editor busy:");
     expect(screen.getByText("from cursor", { exact: false })).toBeTruthy();
     expect(screen.queryByText("Stop")).toBeNull();
@@ -100,7 +103,8 @@ describe("the editor banner", () => {
   it("shows a rebuild step by step with its time, and no Start while the editor is down for it", async () => {
     const now = Date.now();
     stubFetch({ now, calls: [], operation: { op: "rebuild", step: "project.build", startedAt: now - 75_000, stepStartedAt: now - 70_000 } });
-    render(<EditorBanner daemon={daemon(false)} />);
+    render(<EditorBanner daemon={daemon(false)} compact />);
+    fireEvent.click(await screen.findByRole("button", { name: /Rebuilding/ }));
     await screen.findByText("Rebuilding the project:");
     expect(screen.getByText("building the C++ (step 2 of 3)", { exact: false })).toBeTruthy();
     expect(screen.getByText("1:15")).toBeTruthy();
@@ -119,9 +123,23 @@ describe("the editor banner", () => {
     await waitFor(() => expect(posted.some((u) => u.includes("/editor/start"))).toBe(true));
   });
 
-  it("shows no chip while the editor is connected and idle", async () => {
+  it("holds the chip in place as Editor ready while the editor is connected and idle (#547)", async () => {
     stubFetch({ now: Date.now(), calls: [] });
     const { container } = render(<EditorBanner daemon={daemon(true)} compact />);
-    await waitFor(() => expect(container.querySelector(".editor-chip")).toBeNull());
+    await waitFor(() => expect(container.querySelector(".editor-chip.ok")?.textContent).toBe("Editor ready"));
+  });
+
+  it("shows nothing until the editor's health is known", () => {
+    stubFetch({ now: Date.now(), calls: [] });
+    const { container } = render(<EditorBanner daemon={{ ...daemon(true), health: null }} compact />);
+    expect(container.querySelector(".editor-chip")).toBeNull();
+  });
+
+  it("keeps a busy call out of the banner under the bar, which only the Start takes (#547)", async () => {
+    const now = Date.now();
+    stubFetch({ now, calls: [{ id: 1, category: "editor", action: "execute_python", startedAt: now - 12_000, source: "studio", sessionId: "s1", stopped: false }] });
+    const { container } = render(<EditorBanner daemon={daemon(true)} />);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(container.textContent).toBe("");
   });
 });
