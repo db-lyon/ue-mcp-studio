@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { DURABLE_DEFAULT_ON, DURABLE_ROUTES, DurableSetting, durableRouteOf, registerDurableRoutes } from "../../src/durable/routes.js";
+import { DURABLE_DEFAULT_ON, DURABLE_ROUTES, DurableSetting, durableBlocked, durableRouteOf, registerDurableRoutes } from "../../src/durable/routes.js";
 
 let dir: string;
 const file = () => path.join(dir, "durable-routes.json");
@@ -143,5 +143,21 @@ describe("GET and PUT /runtime", () => {
     const call = mount(new DurableSetting(dir, ["claude"]));
     expect(call("PUT", { route: "nope", durable: true }).status).toBe(400);
     expect(call("PUT", { route: "claude", durable: "off" }).status).toBe(400);
+  });
+});
+
+describe("the Node.js the durable runtime needs (#552)", () => {
+  it("takes 22.19 and newer, and refuses 20 and 22.18", () => {
+    expect(durableBlocked("22.19.0")).toBeNull();
+    expect(durableBlocked("v24.1.0")).toBeNull();
+    expect(durableBlocked("22.18.3")).toMatch(/older than 22\.19\.0/);
+    expect(durableBlocked("20.11.0")).toMatch(/Studio's own loop/);
+  });
+
+  it("runs every route on Studio's loop on an older Node, and says why", () => {
+    const old = new DurableSetting(fs.mkdtempSync(path.join(os.tmpdir(), "durable-node-")), ["claude"], "20.11.0");
+    expect(old.on("claude")).toBe(false);
+    expect(old.blocked()).toMatch(/20\.11\.0/);
+    expect(new DurableSetting(fs.mkdtempSync(path.join(os.tmpdir(), "durable-node-")), ["claude"], "22.19.0").on("claude")).toBe(true);
   });
 });
