@@ -105,6 +105,15 @@ describe("the turn card", () => {
     expect(m.reviewRevert).toHaveBeenCalledWith("s1", "r1", ["Config/DefaultGame.ini", "Content/BP_Door.uasset"], false);
   });
 
+  it("Keep all sends every item still pending, and goes once none is", async () => {
+    m.reviewKeep.mockResolvedValue({ review: { ...REVIEW, items: REVIEW.items.map((i) => (i.state === "pending" ? { ...i, state: "kept" as const } : i)) } });
+    card(withItem("Content/SM_Box.uasset", { state: "kept" }));
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Keep all" })));
+    expect(m.reviewKeep).toHaveBeenCalledWith("s1", "r1", ["Config/DefaultGame.ini", "Content/BP_Door.uasset"]);
+    expect(screen.queryByRole("button", { name: "Keep all" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Revert all" })).toBeTruthy();
+  });
+
   it("shows a file the user edited after the agent, and reverts it only after a confirmed second click", async () => {
     card(withItem("Config/DefaultGame.ini", { conflict: true }));
     const r = row("Config/DefaultGame.ini");

@@ -1,7 +1,7 @@
 
 /**
  * Per-turn review in the chat: the turn card listing what a turn changed,
- * grouped by type, each with a one-line summary and Keep or Revert, and Revert
+ * grouped by type, each with a one-line summary and Keep or Revert, Keep all and Revert
  * all; each item's diff (text for config and source; for a package, Unreal's
  * own diff records with before and after values and a picture of each
  * version), a button that opens Unreal's own diff in the editor; and the
@@ -264,6 +264,8 @@ export function TurnReviewCard({ review: saved }: { review: TurnReview }) {
 
   const open_ = review.items.filter((i) => i.state !== "reverted");
   const reverted = review.items.length - open_.length;
+  const pending = review.items.filter((i) => i.state === "pending");
+  const headText = t.editor ? font(t, "sans", 400, 12, 1.2) : font(t, "mono", 500, 11.5, 1.2);
   const dimSmall = [small(t), { color: t.c.dim }];
   return (
     <View
@@ -280,8 +282,11 @@ export function TurnReviewCard({ review: saved }: { review: TurnReview }) {
             <T style={dimSmall}>{`${review.items.length === 1 ? "1 file" : `${review.items.length} files`}${reverted ? `, ${reverted} reverted` : ""}`}</T>
           </View>
         </View>
+        {pending.length > 0 ? (
+          <TextAction title="Keep all" disabled={!!busy || !sessionId} onPress={() => keep(pending.map((i) => i.path))} text={headText} style={{ marginVertical: -10 }} />
+        ) : null}
         {open_.length > 0 ? (
-          <TextAction title="Revert all" disabled={!!busy || !sessionId} onPress={() => revert(open_.map((i) => i.path))} text={t.editor ? font(t, "sans", 400, 12, 1.2) : font(t, "mono", 500, 11.5, 1.2)} style={{ marginVertical: -10, marginRight: -8 }} />
+          <TextAction title="Revert all" disabled={!!busy || !sessionId} onPress={() => revert(open_.map((i) => i.path))} text={headText} style={{ marginVertical: -10, marginRight: -8 }} />
         ) : null}
       </View>
       {REVIEW_GROUPS.map(({ group, label }, gi) => {

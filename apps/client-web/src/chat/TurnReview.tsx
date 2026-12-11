@@ -1,7 +1,7 @@
 /**
  * Per-turn review in the chat: the turn card listing what a turn changed,
- * grouped by type, each with a one-line summary and Keep or Revert, and Revert
- * all; each item's diff (text for config and source; for a package, Unreal's
+ * grouped by type, each with a one-line summary and Keep or Revert, and Keep
+ * all and Revert all; each item's diff (text for config and source; for a package, Unreal's
  * own diff records with before and after values and, where the change is a
  * visual one, a picture of each version; the engine records are the whole diff, so blueprint(diff)'s
  * structural summary is not repeated under them), a button that opens Unreal's own diff in the editor; and the
@@ -114,6 +114,7 @@ export function TurnReviewCard({ review: saved }: { review: TurnReview }) {
 
   const open_ = review.items.filter((i) => i.state !== "reverted");
   const reverted = review.items.length - open_.length;
+  const pending = review.items.filter((i) => i.state === "pending");
   return (
     <div className="card review-card" role="group" aria-label="Changes in this turn">
       <div className="review-head">
@@ -121,6 +122,9 @@ export function TurnReviewCard({ review: saved }: { review: TurnReview }) {
           <span className="eyebrow">Changes in this turn</span>
           <span className="review-count dim small">{review.items.length === 1 ? "1 file" : `${review.items.length} files`}{reverted ? `, ${reverted} reverted` : ""}</span>
         </span>
+        {pending.length > 0 && (
+          <button className="review-keep-all" disabled={!!busy || !sessionId} onClick={() => keep(pending.map((i) => i.path))}>Keep all</button>
+        )}
         {open_.length > 0 && (
           <button className="review-revert-all" disabled={!!busy || !sessionId} onClick={() => revert(open_.map((i) => i.path))}>Revert all</button>
         )}

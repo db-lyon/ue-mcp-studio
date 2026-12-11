@@ -2321,15 +2321,16 @@ button.compaction-hide { margin-top: 8px; }
 .review-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .review-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; min-width: 0; flex: 1 1 auto; }
 .review-count::before { content: "\00B7"; margin-right: 8px; color: var(--dim); }
-button.review-revert-all, .review-items button.review-native {
+button.review-revert-all, button.review-keep-all, .review-items button.review-native {
   flex: none; height: auto; padding: 4px 8px; background: transparent; border-color: transparent;
   color: var(--accent-hi); font-weight: 500; letter-spacing: 0; white-space: nowrap;
 }
 /* On a wide card Open in Unreal diff repeats down the column, so it stays quiet until pointed at. */
 .review-items button.review-native { color: var(--muted); }
 button.review-revert-all { margin: -4px -8px -4px 0; }
-button.review-revert-all:hover:not(:disabled), .review-items button.review-native:hover:not(:disabled):not(.is-waiting) { background: var(--panel-2); border-color: transparent; color: var(--text); }
-button.review-revert-all:disabled, .review-items button.review-native:disabled, .review-items button.review-native.is-waiting { background: transparent; border-color: transparent; color: var(--dim); }
+button.review-keep-all { margin: -4px 0; }
+button.review-revert-all:hover:not(:disabled), button.review-keep-all:hover:not(:disabled), .review-items button.review-native:hover:not(:disabled):not(.is-waiting) { background: var(--panel-2); border-color: transparent; color: var(--text); }
+button.review-revert-all:disabled, button.review-keep-all:disabled, .review-items button.review-native:disabled, .review-items button.review-native.is-waiting { background: transparent; border-color: transparent; color: var(--dim); }
 .review-items button.review-native:disabled, .review-items button.review-native.is-waiting { opacity: 0.5; }
 .review-items button.review-native.is-waiting { cursor: help; }
 .review-group + .review-group { margin-top: 6px; }
@@ -2393,8 +2394,8 @@ button.review-item-name:hover:not(:disabled) { background: none; border: 0; colo
   /* The name is drawn 36 pixels tall; its reach is 44. */
   button.review-item-name { position: relative; min-height: 36px; padding-block: 8px; }
   button.review-item-name::after { content: ""; position: absolute; inset: -4px 0; }
-  .review-items button.review-native, button.review-revert-all { min-height: 44px; border-color: transparent; background: transparent; }
-  button.review-revert-all { margin-block: -10px; color: var(--accent-hi); }
+  .review-items button.review-native, button.review-revert-all, button.review-keep-all { min-height: 44px; border-color: transparent; background: transparent; }
+  button.review-revert-all, button.review-keep-all { margin-block: -10px; color: var(--accent-hi); }
   .review-item > .review-actions { min-height: 32px; gap: 8px; }
   .review-actions > button.small-button, .review-conflict > button.small-button { position: relative; min-height: 32px; height: 32px; padding: 0 12px; }
   .review-actions > button.small-button::after, .review-conflict > button.small-button::after { content: ""; position: absolute; inset: -7px -5px; }
