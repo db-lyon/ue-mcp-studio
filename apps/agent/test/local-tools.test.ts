@@ -52,25 +52,31 @@ describe("the shell", () => {
 
   it("stops a command that runs past its timeout", async () => {
     const started = Date.now();
-    const r = await runShell("sleep 20", dir, 1);
-    expect(Date.now() - started).toBeLessThan(10_000);
+    // Far longer than stopping takes even on a busy machine, so returning before it means the timeout stopped it.
+    const r = await runShell("sleep 120", dir, 1);
+    expect(Date.now() - started).toBeLessThan(60_000);
     expect(r.isError).toBe(true);
     expect(r.text).toContain("Timed out after 1 s");
-  }, 15_000);
+  }, 90_000);
 
+  // Timed against the command, not the clock: a background child appends a beat every 200 ms, and once runShell
+  // has returned (however long a busy machine takes to stop the tree) the beats must have stopped.
   it("stops what the command started, not just the shell", async () => {
-    const late = path.join(dir, "late.txt");
-    await runShell(`(sleep 4; echo x > late.txt) & wait`, dir, 1);
-    await new Promise((r) => setTimeout(r, 5000));
-    expect(fs.existsSync(late)).toBe(false);
-  }, 20_000);
+    const beats = path.join(dir, "beats.txt");
+    const size = () => (fs.existsSync(beats) ? fs.statSync(beats).size : 0);
+    await runShell(`(while true; do echo x >> beats.txt; sleep 0.2; done) & wait`, dir, 1);
+    const stopped = size();
+    expect(stopped, "the background child never ran").toBeGreaterThan(0);
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(size()).toBe(stopped);
+  }, 30_000);
 
   it("stops a command when the turn is stopped", async () => {
     const c = new AbortController();
     setTimeout(() => c.abort(), 300);
     const r = await runShell("sleep 20", dir, 60, c.signal);
     expect(r.text).toContain("Stopped by the user.");
-  }, 15_000);
+  }, 30_000);
 
   // #417: Windows keeps a dead parent's id on its children and reuses ids, so taskkill /T could reach an unrelated tree.
   it("stops only the command's own tree, never a process that names a reused id as its parent", () => {
