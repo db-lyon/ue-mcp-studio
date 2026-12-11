@@ -290,6 +290,12 @@ export interface RunnerOptions {
    */
   subscription?: (s: StoredSession) => boolean;
   /**
+   * Whether a message from the user reaches a reply running on Studio's own loop at once, stopping an answer in
+   * progress, as the durable runtime's harness does (#579). True when not given; false keeps each message in the
+   * queue until the turn ends, which the tests of the queue itself use.
+   */
+  loopInterjects?: boolean;
+  /**
    * Called as a session's turn starts: the session takes the Settings default
    * as its own model when it has none yet, so a later change to the default
    * leaves it on the model it began with.
@@ -537,12 +543,18 @@ const MAX_CARD_BYTES = 64 * 1024;
 /** How many times in a row a reply cut off at the output limit is asked to go on. */
 export const MAX_CUT_OFF_CONTINUES = 3;
 export const CUT_OFF_CONTINUE = "Your reply was cut off at the output limit. Continue from where it stopped; if you were calling a tool, call it again, and split a large file write into smaller edits.";
+/** What the model reads before a message from the user that stopped its answer part way on Studio's loop. */
+export const ANSWER_CUT_NOTE = "The user sent the message below while you were answering, so your answer stopped there. Reply to it, then go on with the task if it still applies.";
 
 export class AgentRunner {
   /** The main agent's running reply, by session: what its Stop aborts. */
   private readonly active = new Map<string, AbortController>();
   /** Sessions whose main agent is replying now (as opposed to idle while its subagents work). */
   private readonly replying = new Set<string>();
+  /** Sessions whose main agent replies on Studio's own loop now (every route off the durable runtime and the Claude sign-in). */
+  private readonly onLoop = new Map<string, AbortController>();
+  /** The model answer streaming on Studio's loop now, by session: what a message from the user stops (`cut`), and the text it wrote so far. */
+  private readonly answering = new Map<string, { c: AbortController; text: string; cut: boolean }>();
   /** The main agent's reply on the Claude sign-in while it runs, by session: what a message mid-reply is streamed into. */
   private readonly live = new Map<string, LiveTurn>();
   /** Replies running in a host process, by session: a daemon restart leaves them running. */
@@ -2759,6 +2771,14 @@ ${result}`);
       if (!(await this.durable!.tell(s, content, interject))) return false;
       // An earlier Studio's session keeps its copy until its next reply on the runtime empties it.
       if (!s.durable?.only) addUserContent(s.messages, content);
+    } else if (interject) {
+      // On Studio's loop, as the harness does: an answer in progress stops, keeping what it wrote, and the loop reads
+      // the message before its next model call. A tool call in progress finishes first. The reply may have ended meanwhile.
+      if (!this.loopReplying(s)) return false;
+      if (this.cutAnswer(s)) content.unshift({ type: "text", text: `[Studio] ${ANSWER_CUT_NOTE}` });
+      let box = this.mainInbox.get(s.id);
+      if (!box) this.mainInbox.set(s.id, (box = []));
+      box.push(content);
     } else {
       if (!this.mainFreeNow(s)) return false;
       if (this.replying.has(s.id)) this.toBackground(s);
@@ -2784,11 +2804,39 @@ ${result}`);
   }
 
   /**
-   * Whether a message reaches the main agent within its running reply: it replies on the durable runtime, whose
-   * harness steers the message in and stops an answer in progress for it. A tool call in progress finishes first.
+   * Whether a message reaches the main agent within its running reply, the same on every route: on the durable
+   * runtime its harness steers the message in and stops an answer in progress for it; on Studio's own loop the
+   * answer in progress stops and the loop reads the message before its next model call. A tool call in progress
+   * finishes first.
    */
   private interjects(s: StoredSession): boolean {
-    return this.busy(s) && this.replying.has(s.id) && !this.legacy.has(s.id) && !!this.durable?.owns(s) && this.durable.interrupts();
+    if (!this.busy(s) || !this.replying.has(s.id) || this.legacy.has(s.id)) return false;
+    if (this.durable?.owns(s)) return this.durable.interrupts();
+    return this.loopReplying(s);
+  }
+
+  /** Whether the main agent's reply runs on Studio's own loop now. */
+  private loopReplying(s: StoredSession): boolean {
+    const c = this.onLoop.get(s.id);
+    return this.o.loopInterjects !== false && !!c && !c.signal.aborted && this.replying.has(s.id);
+  }
+
+  /**
+   * Stop the model answer streaming on Studio's loop for the user's message: what it wrote so far stays in the
+   * transcript and the conversation, before the message. True when there was an answer to stop.
+   */
+  private cutAnswer(s: StoredSession): boolean {
+    const a = this.answering.get(s.id);
+    if (!a || a.cut) return false;
+    a.cut = true;
+    this.answering.delete(s.id);
+    if (a.text.trim()) {
+      s.messages.push({ role: "assistant", content: [{ type: "text", text: a.text }] } as MessageParam);
+      this.addEntry(s, { kind: "assistant", text: a.text, at: now() });
+    }
+    a.c.abort(USER_SENT);
+    this.o.host.log.info(`session ${s.id}: stopped the model's answer for the user's message`);
+    return true;
   }
 
   /** A message just queued goes into the main agent's running reply instead (interjects); a /command stays queued for the turn's end. */
@@ -3707,6 +3755,7 @@ ${result}`);
       return;
     }
     this.replying.add(id);
+    this.onLoop.set(id, controller);
     let overflowed = false;
     let refusedFile = false;
     let cutOffs = 0;
@@ -3730,13 +3779,32 @@ ${result}`);
         await this.autoCompact(s, conv, controller.signal);
         if (controller.signal.aborted) return;
         let turn: ModelTurn;
+        // The answer has its own stop, so a message from the user can end it without ending the turn (cutAnswer).
+        const answer = { c: new AbortController(), text: "", cut: false };
+        const endAnswer = () => answer.c.abort(controller.signal.reason);
+        controller.signal.addEventListener("abort", endAnswer, { once: true });
+        this.answering.set(s.id, answer);
+        const settle = () => {
+          controller.signal.removeEventListener("abort", endAnswer);
+          if (this.answering.get(s.id) === answer) this.answering.delete(s.id);
+        };
         try {
           turn = await this.o.provider(s).run(
             { sessionId: s.id, model: conv.model, effort: conv.effort, system: conv.system, tools: conv.tools, messages: s.messages },
-            (text) => this.o.host.events.publish("turn.delta", { sessionId: s.id, text }),
-            controller.signal,
+            (text) => {
+              if (answer.cut) return;
+              answer.text += text;
+              this.o.host.events.publish("turn.delta", { sessionId: s.id, text });
+            },
+            answer.c.signal,
           );
+          settle();
+          // An answer that finished as the message stopped it is kept as cutAnswer wrote it.
+          if (answer.cut && !controller.signal.aborted) continue;
         } catch (e) {
+          settle();
+          // Stopped for the user's message: the loop goes on with it.
+          if (answer.cut && !controller.signal.aborted) continue;
           // A file the API refuses is replaced by a note saying where it is saved, and the request goes again, so the session is not poisoned.
           if (!controller.signal.aborted && !refusedFile && isRejectedContent(e) && this.dropRefused(s, e)) {
             refusedFile = true;
@@ -3806,6 +3874,7 @@ ${result}`);
       this.replyEnded(s, e instanceof Error ? e.message : String(e));
     } finally {
       if (this.active.get(id) === controller) this.active.delete(id);
+      if (this.onLoop.get(id) === controller) this.onLoop.delete(id);
     }
   }
 
