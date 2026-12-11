@@ -230,8 +230,12 @@ export interface TimelineMark {
   checkpoint: string;
   label: string;
   at: string;
-  /** turn: after a turn; restore: a restore, which can be undone; attempt: after a playtest loop attempt. */
-  kind: "turn" | "restore" | "attempt";
+  /**
+   * turn: after a turn; restore: a restore, which can be undone; attempt: after
+   * a playtest loop attempt; start: the project before the session's first
+   * reviewed turn, so a restore can return to where the session began.
+   */
+  kind: "turn" | "restore" | "attempt" | "start";
   /** Transcript index of the turn's first message, for a turn's mark. */
   turn?: number;
   /** A restore's mark: the checkpoint taken before it, which Undo restores to. */

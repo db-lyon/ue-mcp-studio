@@ -5,7 +5,7 @@
  * value's CSS colour, which pictures an item shows, and blueprint(diff)'s
  * answer as nested lines.
  */
-import { openableInEditor, type AssetDiff, type AssetThumbnail, type AssetVersion, type ReviewItem } from "@ue-mcp-studio/shared";
+import { openableInEditor, type AssetDiff, type AssetThumbnail, type AssetVersion, type ReviewItem, type TimelineMark } from "@ue-mcp-studio/shared";
 import { assetFamily, type AssetFamily } from "./asset-tile.js";
 
 /** How a diff record reads, from the shared diff tree, so client-core keeps no copy of its own. */
@@ -51,8 +51,9 @@ export const markTime = (iso: string): string => {
 };
 
 /** A timeline mark's kind in words. */
-export const markKind = (m: { kind: "turn" | "restore" | "attempt"; undone?: boolean }): string =>
-  m.kind === "attempt" ? "Playtest attempt" : m.kind === "restore" ? (m.undone ? "Restore, undone" : "Restore") : "Turn";
+export const markKind = (m: { kind: TimelineMark["kind"]; undone?: boolean }): string =>
+  m.kind === "start" ? "Before the first turn"
+    : m.kind === "attempt" ? "Playtest attempt" : m.kind === "restore" ? (m.undone ? "Restore, undone" : "Restore") : "Turn";
 
 /** blueprint(diff)'s answer as nested lines: each key, and its value or its children. */
 export function blueprintLines(diff: Record<string, unknown>): Array<{ depth: number; text: string }> {

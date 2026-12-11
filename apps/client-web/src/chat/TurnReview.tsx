@@ -18,7 +18,7 @@ import {
   type TimelineMark,
   type TurnReview,
 } from "@ue-mcp-studio/shared";
-import { fileName, nativeTitle, nativeUnavailable, outcomeNote, pictureSides, reviewOpenTarget, type PictureSide } from "@ue-mcp-studio/client-core";
+import { fileName, markKind, nativeTitle, nativeUnavailable, outcomeNote, pictureSides, reviewOpenTarget, type PictureSide } from "@ue-mcp-studio/client-core";
 import { api } from "../api";
 import { onRemotePage } from "../connection";
 import { openInEditor } from "./AssetLink";
@@ -361,7 +361,7 @@ export function ReviewPanel({ sessionId, review, timeline, onChanged }: {
             <li key={`${m.kind}-${m.checkpoint}`} className={`timeline-mark ${m.kind} ${m.undone ? "undone" : ""}`}>
               <span className="timeline-dot" aria-hidden="true" />
               <span className="timeline-label">{m.label}</span>
-              <span className="dim small">{m.kind === "attempt" ? "Playtest attempt" : m.kind === "restore" ? (m.undone ? "Restore, undone" : "Restore") : "Turn"} {when(m.at)}</span>
+              <span className="dim small">{markKind(m)} {when(m.at)}</span>
               <span className="spacer" />
               {m.kind === "restore" ? (
                 !m.undone && m.undo && <button className="ghost small-button" disabled={busy} onClick={() => undo(m)}>Undo</button>
