@@ -36,6 +36,16 @@ export const APPROVAL_ROWS: ReadonlyArray<{ kind: ApprovalKind; label: string; h
   { kind: "destructive", label: "ue-mcp actions that delete or overwrite", help: "Actions ue-mcp marks as destructive. When ue-mcp cannot report that, none ask." },
 ];
 
+/** The switch that counts the engine's folder as the project under Allow in project (#551). */
+export const ENGINE_IN_PROJECT_LABEL = "Count the engine folder as the project";
+
+/** Its help under the switch: where the engine is, or why the switch is off. */
+export function engineInProjectHelp(engineDir: string | null | undefined): string {
+  if (engineDir === undefined) return "This Studio's agent is too old to find the engine folder. Update Studio to use it.";
+  if (engineDir === null) return "Studio could not find this project's engine folder, so Allow in project covers the project folder only.";
+  return `Allow in project also runs commands and changes files in ${engineDir} without asking, such as searching or patching engine source.`;
+}
+
 /**
  * The rows for settings written before they existed. askBeforeChanges covered
  * shell commands and file changes; editor restarts and ue-mcp actions never

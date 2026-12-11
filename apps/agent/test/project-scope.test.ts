@@ -92,3 +92,28 @@ describe("callInsideProject", () => {
     expect(callInsideProject(root, "shell", { command: "git status" })).toBe(true);
   });
 });
+
+describe("variables a command sets (#551)", () => {
+  it("reads a path held in a variable where it is used", () => {
+    // The command from the report: reading engine headers through a variable.
+    const read = `d=../Engine/Plugins/Marketplace/DirectiveSystem/Source/DirectiveSystem; cat "$d/Public/Core/DSAction.h" "$d/Public/Core/DSGoal.h"; cat Source/Game/Game.Build.cs`;
+    expect(commandInsideProject(root, read)).toBe(true);
+    expect(callOutsideReason(root, "shell", { command: `d=${outside}; rm -rf "$d/x"` })).toMatch(/outside the project$/);
+    expect(callOutsideReason(root, "shell", { command: "d=../Other; echo x > ${d}/a.txt" })).toMatch(/^writes to/);
+  });
+
+  it("asks when a program that changes things uses a variable the command never set", () => {
+    expect(callOutsideReason(root, "shell", { command: 'rm -rf "$TARGET/x"' })).toBe("names a path that is only known when it runs");
+    expect(commandInsideProject(root, 'cat "$X/a.h"')).toBe(true);
+  });
+});
+
+describe("the engine folder counted as the project (#551)", () => {
+  const engine = path.join(os.tmpdir(), "UE_5.7", "Engine");
+  it("lets commands and file changes in it through, and nothing beside it", () => {
+    expect(callOutsideReason(root, "shell", { command: `touch "${path.join(engine, "Source", "a.h")}"` })).toMatch(/outside the project$/);
+    expect(callOutsideReason(root, "shell", { command: `touch "${path.join(engine, "Source", "a.h")}"` }, [engine])).toBeNull();
+    expect(callOutsideReason(root, "write_file", { path: path.join(engine, "Config", "a.ini") }, [engine])).toBeNull();
+    expect(callOutsideReason(root, "write_file", { path: path.join(outside, "a.ini") }, [engine])).toBe("changes a file outside the project");
+  });
+});

@@ -7,7 +7,7 @@
  */
 import { useEffect, useState } from "react";
 import { View } from "react-native";
-import { APPROVAL_ROWS, DESTRUCTIVE_HOLD_SECONDS, PROJECT_SCOPED_KINDS, type AgentSettings, type ApprovalKind, type ApprovalRule, type DialogMode, type DialogPolicy, type FeedbackMode, type StudioSettings } from "@ue-mcp-studio/shared";
+import { APPROVAL_ROWS, DESTRUCTIVE_HOLD_SECONDS, ENGINE_IN_PROJECT_LABEL, PROJECT_SCOPED_KINDS, engineInProjectHelp, type AgentSettings, type ApprovalKind, type ApprovalRule, type DialogMode, type DialogPolicy, type FeedbackMode, type StudioSettings } from "@ue-mcp-studio/shared";
 import { Card, font, T, useTheme } from "../../ui";
 import { CardLabel, Head, Opt, Radio, Seg, SettingRow, Switch, Txt, useMessage } from "./controls";
 import { Message } from "./GeneralSection";
@@ -74,6 +74,11 @@ export function ApprovalsSection() {
                 <Seg label={r.label} value={rule(r.kind)} options={PROJECT_SCOPED_KINDS.includes(r.kind) ? SCOPED_RULES : RULES} onChange={() => undefined} disabled />
               </SettingRow>
             ))}
+            {rule("shell") === "project" || rule("files") === "project" ? (
+              <SettingRow inline title={ENGINE_IN_PROJECT_LABEL} help={engineInProjectHelp(settings.engineDir)}>
+                <Switch label={ENGINE_IN_PROJECT_LABEL} on={!!settings.engineDir && settings.engineInProject === true} onChange={() => undefined} disabled />
+              </SettingRow>
+            ) : null}
           </View>
         </RemoteReadOnly>
         <Txt size={12} tone="dim" style={{ marginVertical: 12 }}>

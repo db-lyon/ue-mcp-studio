@@ -314,6 +314,8 @@ export interface RunnerOptions {
   askBeforeChanges?: () => boolean;
   /** What each kind of action does first: ask or go ahead. */
   approvals?: () => Approvals;
+  /** Folders besides the project's that "Allow in project" counts as the project: the engine's, when the user said so (#551). */
+  scopeDirs?: () => readonly string[];
   /** ue-mcp's effects per action, for the destructive-actions row. */
   effects?: ActionEffects;
   /** How ue-mcp's tools are put to the agent this turn: Micro unless given. */
@@ -3350,7 +3352,7 @@ ${result}`);
     // A bad input fails in the executor without changing anything.
     if (validateInput(name, input)) return null;
     const rule = this.o.approvals?.()[kind];
-    const outside = rule === "project" ? callOutsideReason(this.o.host.projectDir, name, input) : null;
+    const outside = rule === "project" ? callOutsideReason(this.o.host.projectDir, name, input, this.o.scopeDirs?.() ?? []) : null;
     const asks = rule
       ? rule === "ask" || (rule === "project" && outside !== null)
       : (kind === "shell" || kind === "files") && (this.o.askBeforeChanges?.() ?? true);
