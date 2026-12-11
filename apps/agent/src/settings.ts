@@ -42,6 +42,8 @@ import {
   approvalsOf,
   subagentModelOf,
   subagentsPerTurnOf,
+  workerChoicesOf,
+  WORKER_SCOPES,
 } from "@ue-mcp-studio/shared";
 
 
@@ -119,6 +121,15 @@ export function applyUsage(current: UsageSettings, u: Partial<UsageSettings>): U
   if (u.subagentEffort !== undefined) {
     if (u.subagentEffort !== null && !EFFORTS.includes(u.subagentEffort)) throw new Error(`usage.subagentEffort must be null or one of ${EFFORTS.join(", ")}`);
     next.subagentEffort = u.subagentEffort;
+  }
+  if (u.workerChoices !== undefined) {
+    const c = workerChoicesOf(u.workerChoices);
+    if (c === undefined) throw new Error("usage.workerChoices must be a list of { provider, model }");
+    next.workerChoices = c;
+  }
+  if (u.workerScope !== undefined) {
+    if (!WORKER_SCOPES.includes(u.workerScope)) throw new Error(`usage.workerScope must be one of ${WORKER_SCOPES.join(", ")}`);
+    next.workerScope = u.workerScope;
   }
   if (u.subagentsPerTurn !== undefined) {
     const n = subagentsPerTurnOf(u.subagentsPerTurn);

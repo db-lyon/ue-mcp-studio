@@ -13,6 +13,8 @@ import {
   MAX_SUBAGENTS_PER_TURN,
   SUBAGENT_MODES,
   UNLIMITED_SUBAGENTS,
+  WORKER_SCOPES,
+  type WorkerScope,
   type DialogPolicy,
   type Effort,
   type ImageSize,
@@ -31,6 +33,18 @@ export const subagentModelOf = (v: unknown): UsageSettings["subagentModel"] | un
     : undefined;
 };
 
+/** The models the agent may choose a worker from, each named once; undefined when it is not a list. */
+export const workerChoicesOf = (v: unknown): UsageSettings["workerChoices"] | undefined => {
+  if (!Array.isArray(v)) return undefined;
+  const out: UsageSettings["workerChoices"] = [];
+  for (const x of v) {
+    const m = subagentModelOf(x);
+    if (!m) return undefined;
+    if (!out.some((o) => o.provider === m.provider && o.model === m.model)) out.push(m);
+  }
+  return out;
+};
+
 /** Workers at once: -1 for no limit, or 1 to the most; undefined when it is neither. */
 export const subagentsPerTurnOf = (v: unknown): number | undefined =>
   v === UNLIMITED_SUBAGENTS || (Number.isInteger(v) && (v as number) >= 1 && (v as number) <= MAX_SUBAGENTS_PER_TURN) ? (v as number) : undefined;
@@ -42,6 +56,8 @@ export function usageOf(raw: unknown): UsageSettings {
     subagents: SUBAGENT_MODES.includes(u.subagents as SubagentMode) ? (u.subagents as SubagentMode) : DEFAULT_USAGE.subagents,
     subagentModel: subagentModelOf(u.subagentModel) ?? DEFAULT_USAGE.subagentModel,
     subagentEffort: EFFORTS.includes(u.subagentEffort as Effort) ? (u.subagentEffort as Effort) : DEFAULT_USAGE.subagentEffort,
+    workerChoices: workerChoicesOf(u.workerChoices) ?? DEFAULT_USAGE.workerChoices,
+    workerScope: WORKER_SCOPES.includes(u.workerScope as WorkerScope) ? (u.workerScope as WorkerScope) : DEFAULT_USAGE.workerScope,
     subagentsPerTurn: subagentsPerTurnOf(u.subagentsPerTurn) ?? DEFAULT_USAGE.subagentsPerTurn,
     projectInstructions: typeof u.projectInstructions === "boolean" ? u.projectInstructions : DEFAULT_USAGE.projectInstructions,
     imageSize: typeof u.imageSize === "string" && u.imageSize in IMAGE_EDGES ? (u.imageSize as ImageSize) : DEFAULT_USAGE.imageSize,

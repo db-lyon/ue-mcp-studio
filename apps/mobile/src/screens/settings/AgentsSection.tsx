@@ -4,8 +4,8 @@
  * A paired client may change all of these.
  */
 import { useEffect, useState } from "react";
-import { View } from "react-native";
-import { DEFAULT_MODEL_NOTE, WORKER_NOTE, notThere, type SettingsSection } from "@ue-mcp-studio/client-core";
+import { Pressable, View } from "react-native";
+import { DEFAULT_MODEL_NOTE, WORKER_CHOICES_HELP, WORKER_NOTE, WORKER_SCOPE_HELP, WORKER_SCOPE_OPTIONS, notThere, withWorkerChoice, type SettingsSection } from "@ue-mcp-studio/client-core";
 import { IMAGE_EDGES, MAX_SUBAGENTS_PER_TURN, UNLIMITED_SUBAGENTS, anythingConnected, type ImageSize, type KeyProviderId, type NativeOverview, type StudioSettings, type SubagentMode, type UsageSettings } from "@ue-mcp-studio/shared";
 import { Banner, Card, bannerText, useTheme } from "../../ui";
 import { CardLabel, Head, NumberField, Seg, SettingRow, Switch, Txt, useMessage } from "./controls";
@@ -101,6 +101,41 @@ export function AgentsSection({ onSection }: { onSection: (s: SettingsSection) =
         </View>
         <SettingRow title="Starts" help="Never: the agent starts no workers, including subagents defined in the project's agent files.">
           <Seg label="Worker starts" value={settings.usage.subagents} options={STARTS} onChange={(v) => void saveUsage({ subagents: v })} />
+        </SettingRow>
+        <SettingRow title="Models the agent may choose" help={WORKER_CHOICES_HELP}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            {settings.usage.workerChoices.map((c) => (
+              <View key={`${c.provider}/${c.model}`} style={{ flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: t.c.line, borderRadius: t.radius, backgroundColor: t.c.panel2, paddingLeft: 10 }}>
+                <Txt size={12}>{c.model}</Txt>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${c.model}`}
+                  disabled={workerOff}
+                  onPress={() => void saveUsage({ workerChoices: settings.usage.workerChoices.filter((x) => x !== c) })}
+                  style={({ pressed }) => ({ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? t.c.panel3 : "transparent", borderRadius: t.radius })}
+                >
+                  <Txt size={15} tone="muted">{"×"}</Txt>
+                </Pressable>
+              </View>
+            ))}
+            <ModelPicker
+              settings={settings}
+              onSettings={setSettings}
+              disabled={workerOff}
+              follow={{
+                label: "Add a model the agent may choose",
+                same: "Add a model",
+                value: null,
+                anyVendor: true,
+                onPick: async (model, vendor) => {
+                  if (model && vendor) await saveUsage({ workerChoices: withWorkerChoice(settings.usage.workerChoices, { provider: vendor as KeyProviderId, model }) });
+                },
+              }}
+            />
+          </View>
+        </SettingRow>
+        <SettingRow title="Scope" help={WORKER_SCOPE_HELP}>
+          <Seg label="Worker scope" value={settings.usage.workerScope} options={WORKER_SCOPE_OPTIONS} disabled={workerOff} onChange={(v) => void saveUsage({ workerScope: v })} />
         </SettingRow>
         <SettingRow inline field={settings.usage.subagentsPerTurn !== UNLIMITED_SUBAGENTS} title="Concurrency" help={CONCURRENCY_HELP}>
           {settings.usage.subagentsPerTurn === UNLIMITED_SUBAGENTS ? (

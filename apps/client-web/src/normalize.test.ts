@@ -7,7 +7,7 @@ import { studioUpdatesOf, ueMcpUpdateOf } from "./views/Updates";
 describe("settings as earlier Studios sent them", () => {
   it("fills what 0.1.23 did not send: usage, approvals, review, route order", () => {
     const s = settingsOf({ provider: "anthropic", model: "claude-opus-5-5", route: "claude", askBeforeChanges: false, connected: { claude: true } });
-    expect(s.usage).toEqual({ subagents: "asked", subagentModel: null, subagentEffort: null, subagentsPerTurn: 4, projectInstructions: true, imageSize: "standard" });
+    expect(s.usage).toEqual({ subagents: "asked", subagentModel: null, subagentEffort: null, workerChoices: [], workerScope: "full", subagentsPerTurn: 4, projectInstructions: true, imageSize: "standard" });
     expect(s.approvals).toEqual({ shell: "allow", files: "allow", editorRestart: "allow", destructive: "allow" });
     expect(s.reviewTurns).toBe(true);
     expect(s.routeOrder).toBe("signins-first");

@@ -151,6 +151,14 @@ describe("Settings > Agents", () => {
     expect(screen.getAllByText("naming-conventions")).toHaveLength(2);
   });
 
+  it("offers the models the agent may choose and the Worker's files-only scope (#678)", async () => {
+    open("settings-agents", "agents");
+    await settled(6);
+    expect(screen.getByLabelText("Add a model the agent may choose: Add a model")).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Editor and files" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Files only" })).toBeTruthy();
+  });
+
   it("stacks the worker's Starts choices with no space between them (.seg.seg-stack)", async () => {
     open("settings-agents", "agents");
     await settled(6);

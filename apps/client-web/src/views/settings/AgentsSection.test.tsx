@@ -134,6 +134,26 @@ describe("Agents: what each vendor's own files give its models", () => {
     expect(m.saveSettings).toHaveBeenLastCalledWith({ usage: { subagentModel: null } });
   });
 
+  it("adds and removes the models the agent may choose a subagent's model from (#678)", async () => {
+    m.models.mockResolvedValue({ signedIn: { chatgpt: true }, providers: [
+      { id: "openai", name: "OpenAI", connected: false, models: [{ id: "gpt-6-luna", name: "6 Luna", signIns: ["chatgpt"] }] },
+      { id: "anthropic", name: "Anthropic", connected: true, models: [{ id: "claude-haiku-5-5", name: "Haiku 5.5", signIns: [] }] },
+    ] } as never);
+    await show({ workerChoices: [{ provider: "openai", model: "gpt-6-luna" }] });
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: /^Add a model the agent may choose/ })));
+    await act(async () => void fireEvent.click(screen.getByRole("option", { name: /Haiku 5.5/ })));
+    expect(m.saveSettings).toHaveBeenLastCalledWith({ usage: { workerChoices: [{ provider: "openai", model: "gpt-6-luna" }, { provider: "anthropic", model: "claude-haiku-5-5" }] } });
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Remove gpt-6-luna" })));
+    expect(m.saveSettings).toHaveBeenLastCalledWith({ usage: { workerChoices: [{ provider: "anthropic", model: "claude-haiku-5-5" }] } });
+  });
+
+  it("saves a files-only Worker scope (#678)", async () => {
+    await show();
+    const scope = screen.getByRole("radiogroup", { name: "Worker scope" });
+    await act(async () => void fireEvent.click(within(scope).getByRole("radio", { name: "Files only" })));
+    expect(m.saveSettings).toHaveBeenLastCalledWith({ usage: { workerScope: "files" } });
+  });
+
   it("shows a stored model of another vendor as the worker's own, since the worker now runs on it", async () => {
     m.models.mockResolvedValue({ signedIn: {}, providers: [
       { id: "anthropic", name: "Anthropic", connected: true, models: [{ id: "claude-haiku-5-5", name: "Haiku 5.5", signIns: [] }] },

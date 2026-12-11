@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { IMAGE_EDGES, MAX_SUBAGENTS_PER_TURN, UNLIMITED_SUBAGENTS, anythingConnected, type ImageSize, type KeyProviderId, type NativeOverview, type StudioSettings, type SubagentMode, type UsageSettings } from "@ue-mcp-studio/shared";
-import { DEFAULT_MODEL_NOTE, WORKER_NOTE } from "@ue-mcp-studio/client-core";
+import { DEFAULT_MODEL_NOTE, WORKER_CHOICES_HELP, WORKER_NOTE, WORKER_SCOPE_HELP, WORKER_SCOPE_OPTIONS, withWorkerChoice } from "@ue-mcp-studio/client-core";
 import { api, notThere } from "../../api";
 import { EffortPicker, ModelPicker } from "../ModelPicker";
 import { Head, type SettingsSection } from "../SettingsHub";
@@ -95,6 +95,41 @@ export function AgentsSection({ onSection }: { onSection: (s: SettingsSection) =
         </div>
         <Row title="Starts" help="Never: the agent starts no workers, including subagents defined in the project's agent files.">
           <Seg label="Worker starts" value={settings.usage.subagents} options={STARTS} onChange={(v) => void saveUsage({ subagents: v })} />
+        </Row>
+        <Row title="Models the agent may choose" help={WORKER_CHOICES_HELP}>
+          <div className="cfg-inline">
+            {settings.usage.workerChoices.map((c) => (
+              <span key={`${c.provider}/${c.model}`} className="attach-chip">
+                <span className="attach-name">{c.model}</span>
+                <button
+                  className="attach-remove"
+                  disabled={workerOff}
+                  aria-label={`Remove ${c.model}`}
+                  title={`Remove ${c.model}`}
+                  onClick={() => void saveUsage({ workerChoices: settings.usage.workerChoices.filter((x) => x !== c) })}
+                >
+                  {"×"}
+                </button>
+              </span>
+            ))}
+            <ModelPicker
+              settings={settings}
+              onSettings={setSettings}
+              disabled={workerOff}
+              follow={{
+                label: "Add a model the agent may choose",
+                same: "Add a model",
+                value: null,
+                anyVendor: true,
+                onPick: async (model, vendor) => {
+                  if (model && vendor) await saveUsage({ workerChoices: withWorkerChoice(settings.usage.workerChoices, { provider: vendor as KeyProviderId, model }) });
+                },
+              }}
+            />
+          </div>
+        </Row>
+        <Row title="Scope" help={WORKER_SCOPE_HELP}>
+          <Seg label="Worker scope" value={settings.usage.workerScope} options={WORKER_SCOPE_OPTIONS} disabled={workerOff} onChange={(v) => void saveUsage({ workerScope: v })} />
         </Row>
         <Row inline title="Concurrency" help={CONCURRENCY_HELP}>
           {settings.usage.subagentsPerTurn === UNLIMITED_SUBAGENTS && <span className="muted small">No limit</span>}
