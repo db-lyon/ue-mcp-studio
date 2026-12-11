@@ -595,6 +595,31 @@ const vcsCleanGet = (p: string) => (p === "/v1/ext/studio/vcs" ? { vcs: VCS_CLEA
 const vcsTruncatedGet = (p: string) => (p === "/v1/ext/studio/vcs/changes" ? { changes: VCS_CHANGES, truncated: true } : vcsGet(p));
 const vcsNoDiffGet = (p: string) => (p === "/v1/ext/studio/vcs/diff" ? { diff: null, reason: "C_DoorHinge.uasset is a binary file: there is no text diff to show." } : vcsGet(p));
 
+/** The Changes tab (#3): two sessions' files, one shared, an unsaved edit, and the user's own change. */
+const CHANGES = {
+  provider: "Git",
+  at: new Date().toISOString(),
+  files: [
+    { file: "Source/StudioE2E/Door/DoorComponent.cpp", state: "Modified", unsaved: false, canRevert: true, by: [{ sessionId: SESSION_ID, title: "Ease the doors open" }] },
+    { file: "Content/Doors/BP_Door.uasset", packageName: "/Game/Doors/BP_Door", state: "Modified", unsaved: true, canRevert: true, by: [{ sessionId: SESSION_ID, title: "Ease the doors open", agent: "Retune the hinge curve" }] },
+    { file: "Content/Maps/Arena.umap", packageName: "/Game/Maps/Arena", state: "Modified", unsaved: false, canRevert: true, by: [{ sessionId: SESSION_ID, title: "Ease the doors open" }, { sessionId: "s-lights", title: "Light the arena" }] },
+    { file: "/Game/Lights/BP_Lamp", packageName: "/Game/Lights/BP_Lamp", state: "Not saved", unsaved: true, canRevert: false, by: [{ sessionId: "s-lights", title: "Light the arena" }] },
+    { file: "Config/DefaultGame.ini", state: "Modified", unsaved: false, canRevert: true, by: [] },
+  ],
+};
+const CHANGES_PREVIEW = {
+  sessionId: SESSION_ID,
+  files: ["Source/StudioE2E/Door/DoorComponent.cpp", "Content/Doors/BP_Door.uasset", "Content/Maps/Arena.umap"],
+  unsaved: ["Content/Doors/BP_Door.uasset"],
+  shared: [{ file: "Content/Maps/Arena.umap", others: ["Light the arena"] }],
+  kept: [],
+};
+const changesGet = (p: string) =>
+  p === "/v1/ext/studio/changes" ? CHANGES
+  : p === "/v1/ext/studio/changes/diff" ? { kind: "text", diff: VCS_DIFF, identical: false, truncated: false }
+  : vcsGet(p);
+const changesPost = (p: string) => (p === "/v1/ext/studio/changes/revert" ? { status: 200, body: CHANGES_PREVIEW } : undefined);
+
 /** A session's checkpoints: a turn, a restore that can be undone, and a loop attempt. */
 function withTimeline(): SessionDetail {
   const d = withTools();
@@ -850,6 +875,21 @@ export const SCENARIOS: Record<string, Scenario> = {
     title: "A session in Ask mode: Ask chosen in the composer, the Ask badge on the message, an edit Ask mode refused with Switch to Agent under it, and the answer from what the agent read.",
     hash: `#/chat/${SESSION_ID}`,
     session: inAskMode(),
+  },
+  "changes-tab": {
+    title: "The Changes tab: files grouped by session with their states, an unsaved edit, a subagent's change, a file two sessions changed, and the user's own change, with one file's diff open.",
+    hash: "#/changes",
+    session: withTools(),
+    get: changesGet,
+    clicks: [".ctab-file button:last-child"],
+  },
+  "changes-revert-preview": {
+    title: "Reverting a session's changes on the Changes tab: the preview of what would be lost, an unsaved edit and a file another session also changed flagged, before the user confirms.",
+    hash: "#/changes",
+    session: withTools(),
+    get: changesGet,
+    post: changesPost,
+    clicks: [".ctab-group-head button:last-child"],
   },
   "plan-proposed": {
     title: "Plan mode: Plan chosen in the composer, the agent's reads folded, and its proposed three-step plan with editable steps and Approve plan.",
