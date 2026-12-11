@@ -8,7 +8,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { COMPACTED_PREFIX, deriveSession, type ContextUsage, type SessionSpend } from "@ue-mcp-studio/shared";
-import type { TurnFacts, ApprovalRequest, QueuedMessage, SessionDetail, SessionMode, SessionModel, SessionSummary, TimelineMark, TouchedItem, TranscriptEntry, TurnStatus } from "@ue-mcp-studio/shared";
+import type { TurnFacts, ApprovalRequest, QueuedMessage, SessionDetail, SessionMode, SessionModel, SessionPlan, SessionSummary, TimelineMark, TouchedItem, TranscriptEntry, TurnStatus } from "@ue-mcp-studio/shared";
 import type { MessageParam } from "./providers.js";
 import { PendingWrites, writeFileAtomic } from "./atomic-write.js";
 import { modelName } from "./models.js";
@@ -102,8 +102,10 @@ export interface StoredSession {
   route?: string | null;
   /** The session's own model (#553); absent or null runs on the Settings default until its first turn pins it. */
   choice?: SessionModel | null;
-  /** Agent (absent) or Ask, which only reads (#20). */
+  /** Agent (absent), Ask, which only reads (#20), or Plan, which reads and proposes a plan (#21). */
   mode?: SessionMode;
+  /** The plan the agent proposed in Plan mode, then the one being carried out (#21). */
+  plan?: SessionPlan;
   /** Calls waiting for the user to allow them. Only the running daemon can answer one. */
   approvals?: ApprovalRequest[];
   /** Kinds of call the user allowed for the rest of the session: shell, edit. */
@@ -369,7 +371,7 @@ ${text}` }] } as MessageParam,
   static detail(s: StoredSession, messageable?: (callId: string) => boolean): SessionDetail {
     // What a client must not work out from the page of the transcript it holds: from the whole one, here.
     const derived = deriveSession(s.transcript, { status: s.status, asked: new Set((s.approvals ?? []).map((a) => a.toolUseId)), seen: s.seen, dismissed: s.dismissed, tokens: s.tokens, context: publicContext(s), ...(messageable ? { messageable } : {}) });
-    return { ...SessionStore.summary(s), ...derived, transcript: s.transcript, touched: s.touched, draft: s.draft, seen: s.seen ?? [], dismissed: s.dismissed ?? [], queue: s.queue ?? [], ...(s.mainFree && (s.status === "running" || s.status === "waiting") ? { mainFree: true } : {}), error: s.error, approvals: s.approvals ?? [], ...(s.turn ? { turn: turnFacts(s.transcript, s.turn) } : {}), review: s.review ?? null, choice: s.choice ?? null, mode: s.mode ?? "agent", timeline: s.timeline ?? [], tokens: s.tokens ?? {}, context: publicContext(s), ...(s.totals ? { totals: s.totals } : {}) };
+    return { ...SessionStore.summary(s), ...derived, transcript: s.transcript, touched: s.touched, draft: s.draft, seen: s.seen ?? [], dismissed: s.dismissed ?? [], queue: s.queue ?? [], ...(s.mainFree && (s.status === "running" || s.status === "waiting") ? { mainFree: true } : {}), error: s.error, approvals: s.approvals ?? [], ...(s.turn ? { turn: turnFacts(s.transcript, s.turn) } : {}), review: s.review ?? null, choice: s.choice ?? null, mode: s.mode ?? "agent", plan: s.plan ?? null, timeline: s.timeline ?? [], tokens: s.tokens ?? {}, context: publicContext(s), ...(s.totals ? { totals: s.totals } : {}) };
   }
 }
 

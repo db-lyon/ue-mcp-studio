@@ -510,6 +510,26 @@ button.example:hover:not(:disabled) { color: var(--text); background: var(--acce
 .guard-card { box-shadow: inset 3px 0 0 var(--warn); }
 .tool-with-images > .guard-card, .steps-fold > .guard-card { margin: 4px 0 2px; padding: 8px 12px 8px 14px; }
 .guard-reason { margin: 6px 0 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Plan mode (#21): the proposed plan to edit and approve, then the checklist ticking off. */
+.plan-card { box-shadow: inset 3px 0 0 var(--accent); margin: 6px 0 4px; padding: 10px 14px 10px 16px; display: flex; flex-direction: column; gap: 8px; }
+.plan-card.superseded { box-shadow: inset 3px 0 0 var(--line-strong); opacity: 0.75; }
+.plan-card.superseded .plan-text { text-decoration: line-through; color: var(--muted); }
+.plan-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.plan-step { display: flex; align-items: flex-start; gap: 8px; }
+.plan-steps.editing .plan-step { align-items: center; }
+.plan-num { flex: none; min-width: 1.6em; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.plan-input { flex: 1; min-width: 0; }
+.plan-add { align-self: flex-start; }
+.plan-hint { margin: 0; }
+.plan-check { flex: none; width: 16px; height: 16px; margin-top: 2px; border: 1px solid var(--line-strong); border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; line-height: 1; }
+.plan-check.doing { border-color: var(--accent); box-shadow: inset 0 0 0 3px var(--accent-wash); background: var(--accent); background-clip: content-box; padding: 4px; }
+.plan-check.done { background: var(--ok); border-color: var(--ok); color: var(--bg, #111); font-weight: 700; }
+.plan-check.skipped { color: var(--muted); }
+.plan-step.done .plan-text, .plan-step.skipped .plan-text { color: var(--muted); }
+.plan-step.skipped .plan-text { text-decoration: line-through; }
+.plan-step.doing .plan-text { font-weight: 600; }
+.plan-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.plan-agent { align-self: flex-start; background: none; border: 0; padding: 0; min-height: 0; color: var(--accent-text, var(--accent)); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .guard-paths { overflow-wrap: anywhere; }
 .form-message { white-space: pre-wrap; max-height: 240px; overflow: auto; font-size: 12px; margin: 6px 0; }
 /* A form: a column of fields, each its name, a line on what it is for, then its control, all flush left. */

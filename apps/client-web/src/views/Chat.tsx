@@ -7,6 +7,7 @@ import { RemoteChatCard } from "./remote/RemoteChatCard";
 import type { SettingsSection } from "./settings/sections";
 import { ConnectModel, ModelAndEffort, ModelPicker, SignInForm, useCatalog } from "./ModelPicker";
 import { ModeToggle } from "../chat/ModeToggle";
+import { PlanContext, planAgents, type PlanView } from "../chat/Plan";
 import type { DaemonState } from "../state";
 import { CHAT_INTRO, SESSIONS_SLOW, SESSION_TRY_AGAIN, SESSION_TRY_AGAIN_LABEL, sessionLoadFailed, sessionSettings, SUBAGENTS_SHOWN_KEY, listedSubagents, subagentsLine, subagentsOf, subagentsPress, subagentsShownFrom, subagentsShownValue } from "@ue-mcp-studio/client-core";
 import { useAgentThread } from "../chat/agent-thread";
@@ -470,6 +471,11 @@ export function ChatView({ daemon, nav, active = true, onSettings }: {
     setThread(id);
     if (id) markSeen(id);
   }, [markSeen]);
+  // The session's plan for its checklist in the transcript, with the subagents each step started (#21).
+  const planView = useMemo<PlanView>(
+    () => ({ plan: detail?.plan ?? null, agents: planAgents(detail?.transcript ?? []), onOpen: openThreadId }),
+    [detail?.plan, detail?.transcript, openThreadId],
+  );
   const stopSubagent = (id: string) => {
     if (selected) void api.stopSubagent(selected, id).catch((e: Error) => failWith(() => stopSubagent(id))(e));
   };
@@ -641,6 +647,7 @@ export function ChatView({ daemon, nav, active = true, onSettings }: {
             <div className="thread-stage" ref={stage}>
               {/* A part that cannot draw says so in its place; the header, cards and composer stay. */}
               <ErrorBoundary what="The conversation" where="Chat > Conversation" resetKey={detail.id}>
+                <PlanContext.Provider value={planView}>
                 <MainTranscript
                   transcript={detail.transcript}
                   status={detail.status}
@@ -653,6 +660,7 @@ export function ChatView({ daemon, nav, active = true, onSettings }: {
                   hidden={drawerOpen}
                   sent={sent}
                 />
+                </PlanContext.Provider>
               </ErrorBoundary>
               {drawerAgent && (
                 <div className={`thread-drawer ${drawerOpen ? "open" : ""}`}>

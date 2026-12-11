@@ -8,7 +8,7 @@
 import { createContext, memo, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { FlatList, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle } from "react-native";
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
-import { SESSION_MODE_NAME, guardBlockOf, isAskRefusal, lineDiff, type Attachment, type ReplyImageInfo, type SessionAgent, type TranscriptEntry, type TurnStatus } from "@ue-mcp-studio/shared";
+import { PROPOSE_PLAN_TOOL, SESSION_MODE_NAME, guardBlockOf, isAskRefusal, lineDiff, type Attachment, type ReplyImageInfo, type SessionAgent, type TranscriptEntry, type TurnStatus } from "@ue-mcp-studio/shared";
 import { GuardBlockCard } from "../screens/chat/items/Forms";
 import {
   EARLIER_ENTRIES,
@@ -65,6 +65,7 @@ import { FlowCard } from "./FlowCommand";
 import { PieCard } from "./PieLive";
 import { CompactionMarker } from "../screens/chat/items";
 import { SessionIdContext, attachmentUrl, formatBytes, isImage } from "./attachments";
+import { PlanCard } from "./Plan";
 import { useDaemonPicture } from "./daemon-picture";
 import { SentVideo } from "./SentVideo";
 import { isVideo } from "@ue-mcp-studio/shared";
@@ -226,9 +227,9 @@ function UserMessage({ entry, at }: { entry: Extract<TranscriptEntry, { kind: "u
   const delivery = entry.parent ? messageDeliveryNote(entry.delivery) : null;
   return (
     <View style={[bubble, { maxWidth: Math.min(width * 0.92, width - 52) }]}>
-      {entry.mode === "ask" ? (
-        <View accessibilityLabel={`Sent in ${SESSION_MODE_NAME.ask} mode`} style={{ alignSelf: "flex-end", paddingHorizontal: 6, marginBottom: 4, borderWidth: 1, borderColor: t.c.lineStrong, borderRadius: 999 }}>
-          <Text style={small(t, t.c.muted)}>{SESSION_MODE_NAME.ask}</Text>
+      {entry.mode && entry.mode !== "agent" ? (
+        <View accessibilityLabel={`Sent in ${SESSION_MODE_NAME[entry.mode]} mode`} style={{ alignSelf: "flex-end", paddingHorizontal: 6, marginBottom: 4, borderWidth: 1, borderColor: t.c.lineStrong, borderRadius: 999 }}>
+          <Text style={small(t, t.c.muted)}>{SESSION_MODE_NAME[entry.mode]}</Text>
         </View>
       ) : null}
       {entry.attachments && entry.attachments.length > 0 ? <SentFiles files={entry.attachments} /> : null}
@@ -923,6 +924,8 @@ export function StepsFold({ calls }: { calls: Call[] }) {
           })}
           {/* So does the switch to Agent after a change Ask mode refused (#20), once for the steps. */}
           {calls.some((c) => c.outcome === "declined" && isAskRefusal(c.result)) ? <AskRefusedLine /> : null}
+          {/* And the plan the agent proposed, which waits on the user or ticks off (#21). */}
+          {calls.filter((c) => c.name === PROPOSE_PLAN_TOOL && c.outcome === "done").map((c) => <PlanCard key={c.id} call={c} />)}
         </>
       )}
     </View>
@@ -1170,6 +1173,12 @@ function outcomeDot(t: Theme, outcome: Call["outcome"]): string {
 
 /** A tool call: its label and outcome; open, its input and its result, long results shortened. */
 export function ToolCall({ call }: { call: Call }) {
+  // A proposed plan is drawn as its checklist, not as a call (#21), as on the web.
+  if (call.name === PROPOSE_PLAN_TOOL && call.outcome === "done") return <PlanCard call={call} />;
+  return <ToolCallRow call={call} />;
+}
+
+function ToolCallRow({ call }: { call: Call }) {
   const t = useTheme();
   const vh = useWindowDimensions().height;
   const label = useMemo(() => toolLabel(call), [call]);

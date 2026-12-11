@@ -1,7 +1,7 @@
 import { createContext, memo, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { api } from "../api";
 import { MentionText } from "./MentionMenu";
-import { SESSION_MODE_HELP, SESSION_MODE_NAME, guardBlockOf, guardTitle, isAskRefusal, lineDiff, type Attachment, type GuardFacts, type TranscriptEntry, type TurnStatus } from "@ue-mcp-studio/shared";
+import { PROPOSE_PLAN_TOOL, SESSION_MODE_HELP, SESSION_MODE_NAME, guardBlockOf, guardTitle, isAskRefusal, lineDiff, type Attachment, type GuardFacts, type TranscriptEntry, type TurnStatus } from "@ue-mcp-studio/shared";
 import { DiffView } from "./Diff";
 import { useAgents, useAsked } from "./asked";
 import type { ReplyImageInfo, SessionAgent } from "@ue-mcp-studio/shared";
@@ -10,6 +10,7 @@ import { TurnReviewCard } from "./TurnReview";
 import { FlowCard } from "./FlowCommand";
 import { CompactionMarker } from "./Compaction";
 import { SessionIdContext, attachmentUrl, formatBytes, isImage } from "./attachments";
+import { PlanCard } from "./Plan";
 import { isVideo, type VideoLimits } from "@ue-mcp-studio/shared";
 import { TURN_RETRY_LABEL, VIDEO_COMPRESSING_LABEL, VIDEO_COMPRESS_LABEL, VIDEO_LIMITS_UNKNOWN, VIDEO_OPENED_ON_COMPUTER, VIDEO_OPEN_ON_COMPUTER_LABEL, VIDEO_RECHECK_LABEL, forgetVideoLimits, provisionalMarkdown, videoLimitsOnce, videoTile } from "@ue-mcp-studio/client-core";
 import { onRemotePage } from "../connection";
@@ -196,7 +197,7 @@ function UserMessage({ entry, at }: { entry: Extract<TranscriptEntry, { kind: "u
   const delivery = entry.parent ? messageDeliveryNote(entry.delivery) : null;
   return (
     <div className="msg user">
-      {entry.mode === "ask" && <span className="msg-mode" title={SESSION_MODE_HELP.ask}>{SESSION_MODE_NAME.ask}</span>}
+      {entry.mode && entry.mode !== "agent" && <span className="msg-mode" title={SESSION_MODE_HELP[entry.mode]}>{SESSION_MODE_NAME[entry.mode]}</span>}
       {entry.attachments && entry.attachments.length > 0 && <SentFiles files={entry.attachments} />}
       <MentionText text={entry.text} />
       {entry.source !== undefined && <span className="dim small msg-source"> from the agent's message above</span>}
@@ -428,6 +429,8 @@ export function StepsFold({ calls }: { calls: Call[] }) {
       })}
       {/* So does the switch to Agent after a change Ask mode refused (#20), once for the steps. */}
       {!open && calls.some((c) => c.outcome === "declined" && isAskRefusal(c.result)) && <AskRefusedLine />}
+      {/* And the plan the agent proposed, which waits on the user or ticks off (#21). */}
+      {!open && calls.filter((c) => c.name === PROPOSE_PLAN_TOOL && c.outcome === "done").map((c) => <PlanCard key={c.id} call={c} />)}
     </div>
   );
 }
@@ -596,6 +599,12 @@ const WRITE_PREVIEW_LINES = 40;
 
 /** A tool call: its label and outcome; open, its input and its result, long results shortened. */
 export function ToolCall({ call }: { call: Call }) {
+  // A proposed plan is drawn as its checklist, not as a call (#21).
+  if (call.name === PROPOSE_PLAN_TOOL && call.outcome === "done") return <PlanCard call={call} />;
+  return <ToolCallRow call={call} />;
+}
+
+function ToolCallRow({ call }: { call: Call }) {
   const label = useMemo(() => toolLabel(call), [call]);
   const title = useMemo(() => toolTitle(call), [call]);
   // Paths in the input and result become links only while the call is open.

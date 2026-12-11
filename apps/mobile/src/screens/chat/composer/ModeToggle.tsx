@@ -1,12 +1,12 @@
 /**
- * Agent or Ask in the composer row (#20), as on the web (client-web
- * chat/ModeToggle.tsx at its narrow tier): one pill naming the mode now, a
- * press switches to the other. Shows the mode the daemon reports; a switch in
+ * Agent, Plan or Ask in the composer row (#20, #21), as on the web
+ * (client-web chat/ModeToggle.tsx at its narrow tier): one pill naming the
+ * mode now, a press moves to the next. Shows the mode the daemon reports; a switch in
  * flight shows dimmed until the session reads back.
  */
 import { useState } from "react";
 import { Pressable, Text } from "react-native";
-import { SESSION_MODE_HELP, SESSION_MODE_NAME, type SessionMode } from "@ue-mcp-studio/shared";
+import { SESSION_MODE_HELP, SESSION_MODE_NAME, nextMode, type SessionMode } from "@ue-mcp-studio/shared";
 import { font, useTheme } from "../../../ui";
 import { useProjectNav } from "../../../nav";
 
@@ -14,13 +14,13 @@ export function ModeToggle({ sessionId, mode }: { sessionId: string; mode: Sessi
   const t = useTheme();
   const { api } = useProjectNav();
   const [pending, setPending] = useState<SessionMode | null>(null);
-  const other: SessionMode = mode === "ask" ? "agent" : "ask";
+  const other = nextMode(mode);
   const flip = () => {
     if (pending) return;
     setPending(other);
     api.setSessionMode(sessionId, other).then(() => setPending(null), () => setPending(null));
   };
-  const ask = (pending ?? mode) === "ask";
+  const ask = (pending ?? mode) !== "agent";
   return (
     <Pressable
       accessibilityRole="button"

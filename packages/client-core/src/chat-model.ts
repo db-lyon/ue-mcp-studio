@@ -273,6 +273,8 @@ const STEP_KINDS: Array<{ names: string[]; verb: string; one: string; many: stri
   { names: ["web_fetch"], verb: "fetched", one: "page", many: "pages", doing: "fetching a page" },
   { names: ["ue_mcp", "editor_restart"], verb: "made", one: "editor call", many: "editor calls", doing: "" },
   { names: ["skill", "Skill"], verb: "loaded", one: "skill", many: "skills", doing: "loading a skill" },
+  { names: ["propose_plan"], verb: "proposed", one: "plan", many: "plans", doing: "proposing a plan" },
+  { names: ["update_plan"], verb: "ticked", one: "plan step", many: "plan steps", doing: "ticking the plan" },
 ];
 
 /**
