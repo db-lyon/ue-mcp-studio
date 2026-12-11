@@ -6,7 +6,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { ActionResult, EditorStatus } from "ue-mcp/daemon";
-import { AgentRunner, levelLine, parseLevel, withReviewNote } from "../src/runner.js";
+import { ANSWER_CUT_NOTE, AgentRunner, levelLine, parseLevel, withReviewNote } from "../src/runner.js";
 import { BusyTracker } from "../src/busy.js";
 import { SessionStore } from "../src/sessions.js";
 import { SettingsStore } from "../src/settings.js";
@@ -110,6 +110,11 @@ function nativeClaude(): NativeRun {
 
 function runnerWith(model: ScriptedModel, s = store): AgentRunner {
   return new AgentRunner({ host, store: s, provider: () => model, model: () => "claude-opus-5-5" });
+}
+
+/** A runner whose messages wait in the queue for the turn's end, for the tests of the queue itself. */
+function queueingRunner(model: ModelProvider): AgentRunner {
+  return new AgentRunner({ host, store, provider: () => model, model: () => "claude-opus-5-5", loopInterjects: false });
 }
 
 describe("a turn", () => {
@@ -1097,7 +1102,7 @@ type MessageParamLike = { role: string; content: unknown };
 describe("queued messages", () => {
   it("wait for the running turn, then go one by one, in order", async () => {
     const model = new GatedModel();
-    const runner = runnerWith(model as unknown as ScriptedModel);
+    const runner = queueingRunner(model);
     const s = store.create();
     const first = runner.send(s.id, "one");
     await until(() => model.waiting === 1);
@@ -1116,7 +1121,7 @@ describe("queued messages", () => {
 
   it("a send the main agent cannot take is queued instead of refused", async () => {
     const model = new GatedModel();
-    const runner = runnerWith(model as unknown as ScriptedModel);
+    const runner = queueingRunner(model);
     const s = store.create();
     const first = runner.send(s.id, "one");
     await until(() => model.waiting === 1);
@@ -1131,7 +1136,7 @@ describe("queued messages", () => {
 
   it("a card's flow or action pressed during a turn waits in the queue as its command, and a message the main agent cannot take does too", async () => {
     const model = new GatedModel();
-    const runner = runnerWith(model as unknown as ScriptedModel);
+    const runner = queueingRunner(model);
     const s = store.create();
     const first = runner.send(s.id, "one");
     await until(() => model.waiting === 1);
@@ -1144,7 +1149,7 @@ describe("queued messages", () => {
 
   it("can be changed or removed before they go, and wait after a Stop until asked", async () => {
     const model = new GatedModel();
-    const runner = runnerWith(model as unknown as ScriptedModel);
+    const runner = queueingRunner(model);
     const s = store.create();
     void runner.send(s.id, "one");
     await until(() => model.waiting === 1);
@@ -1165,7 +1170,7 @@ describe("queued messages", () => {
 
   it("send now stops the running turn and sends ahead of the queue", async () => {
     const model = new GatedModel();
-    const runner = runnerWith(model as unknown as ScriptedModel);
+    const runner = queueingRunner(model);
     const s = store.create();
     void runner.send(s.id, "one");
     await until(() => model.waiting === 1);
@@ -1178,6 +1183,91 @@ describe("queued messages", () => {
     await until(() => model.requests.length === 3);
     expect(userTexts(model.requests[2].messages).at(-1)).toContain("later");
     model.release();
+  });
+});
+
+/** A model whose first answer writes `partial` and then streams on until it is stopped; every later request answers from `then`. */
+class LongAnswerModel implements ModelProvider {
+  requests: ModelRequest[] = [];
+  streaming = false;
+  constructor(private readonly partial: string, private readonly then: Array<() => ModelTurn>) {}
+  async run(req: ModelRequest, onText: (t: string) => void, signal: AbortSignal): Promise<ModelTurn> {
+    this.requests.push(JSON.parse(JSON.stringify(req)));
+    if (this.requests.length > 1) {
+      const turn = this.then.shift()!();
+      for (const b of turn.content) if (b.type === "text") onText(b.text);
+      return turn;
+    }
+    if (this.partial) onText(this.partial);
+    this.streaming = true;
+    await new Promise<void>((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true }));
+    throw new Error("unreachable");
+  }
+}
+
+const blockTexts = (m: MessageParamLike) => (typeof m.content === "string" ? [m.content] : (m.content as Array<{ type: string; text?: string }>).filter((b) => b.type === "text").map((b) => b.text ?? ""));
+
+// On every route off the durable runtime (an OpenAI or Google key, the ChatGPT sign-in, a custom endpoint, the
+// gateway) the reply runs on Studio's own loop, which takes a message mid-reply the way the harness does (#579).
+describe("a message sent while the main agent replies on Studio's loop", () => {
+  it("stops the answer in progress, keeps what it wrote, and is answered in the same turn", async () => {
+    const model = new LongAnswerModel("Thinking it over, the first", [() => text("Answering two.")]);
+    const runner = runnerWith(model as unknown as ScriptedModel);
+    const s = store.create();
+    const turn = runner.send(s.id, "one");
+    await until(() => model.streaming);
+    await runner.send(s.id, "two");
+    await turn;
+    await until(() => store.get(s.id)!.status === "idle");
+    expect(model.requests).toHaveLength(2);
+    const sent = model.requests[1].messages as MessageParamLike[];
+    expect(sent.at(-2)).toMatchObject({ role: "assistant" });
+    expect(blockTexts(sent.at(-2)!)).toEqual(["Thinking it over, the first"]);
+    expect(blockTexts(sent.at(-1)!)).toEqual([`[Studio] ${ANSWER_CUT_NOTE}`, "two"]);
+    const fin = store.get(s.id)!;
+    expect(fin.queue ?? []).toEqual([]);
+    expect(fin.transcript.map((t) => (t.kind === "user" || t.kind === "assistant" ? `${t.kind}: ${t.text}` : t.kind))).toEqual([
+      "user: one",
+      "assistant: Thinking it over, the first",
+      "user: two",
+      "assistant: Answering two.",
+    ]);
+  });
+
+  it("stops an answer that has written nothing yet, and leaves no empty answer behind", async () => {
+    const model = new LongAnswerModel("", [() => text("Answering two.")]);
+    const runner = runnerWith(model as unknown as ScriptedModel);
+    const s = store.create();
+    const turn = runner.send(s.id, "one");
+    await until(() => model.streaming);
+    runner.enqueue(s.id, "two", []);
+    await turn;
+    await until(() => store.get(s.id)!.status === "idle");
+    const sent = model.requests[1].messages as MessageParamLike[];
+    expect(sent.map((m) => m.role)).toEqual(["user"]);
+    expect(blockTexts(sent[0])).toEqual(["one", `[Studio] ${ANSWER_CUT_NOTE}`, "two"]);
+    expect(store.get(s.id)!.transcript.filter((t) => t.kind === "assistant").map((t) => t.kind === "assistant" && t.text)).toEqual(["Answering two."]);
+  });
+
+  it("lets a tool call in progress finish, then reads the message before the next model call", async () => {
+    let release!: () => void;
+    host.handler = () => new Promise((r) => (release = () => r({ isError: false, content: [{ type: "text", text: "{\"actors\":[]}" }] })));
+    const model = new ScriptedModel([() => call("t1", "level", "get_outliner"), () => text("Empty level; answering two.")]);
+    const runner = runnerWith(model);
+    const s = store.create();
+    const turn = runner.send(s.id, "one");
+    await until(() => host.calls.length === 1);
+    await runner.send(s.id, "two");
+    release();
+    await turn;
+    await until(() => store.get(s.id)!.status === "idle");
+    expect(model.requests).toHaveLength(2);
+    const last = model.requests[1].messages.at(-1) as { role: string; content: Array<{ type: string; text?: string }> };
+    expect(last.content.map((b) => b.type)).toEqual(["tool_result", "text"]);
+    expect(last.content[1].text).toBe("two");
+    const fin = store.get(s.id)!;
+    expect(fin.transcript.find((t) => t.kind === "tool")).toMatchObject({ call: { outcome: "done" } });
+    expect(fin.queue ?? []).toEqual([]);
   });
 });
 
@@ -1201,7 +1291,7 @@ function queueRoutes(runner: AgentRunner) {
 describe("send now on a queued message", () => {
   it("stops the running turn, sends that message with its files, and the rest go after it in order", async () => {
     const model = new GatedModel();
-    const runner = runnerWith(model as unknown as ScriptedModel);
+    const runner = queueingRunner(model);
     const { now, stops } = queueRoutes(runner);
     const s = store.create();
     void runner.send(s.id, "one");
@@ -1234,7 +1324,7 @@ describe("send now on a queued message", () => {
 
   it("when idle, sends that message and stops nothing; the queue it skipped goes after it", async () => {
     const model = new GatedModel();
-    const runner = runnerWith(model as unknown as ScriptedModel);
+    const runner = queueingRunner(model);
     const { now, stops } = queueRoutes(runner);
     const s = store.create();
     void runner.send(s.id, "one");
@@ -1257,7 +1347,7 @@ describe("send now on a queued message", () => {
 
   it("answers 404 for a message that is not queued, or a session that does not exist, and changes nothing", async () => {
     const model = new GatedModel();
-    const runner = runnerWith(model as unknown as ScriptedModel);
+    const runner = queueingRunner(model);
     const { now, stops } = queueRoutes(runner);
     const s = store.create();
     void runner.send(s.id, "one");
@@ -1322,7 +1412,7 @@ describe("the queue while a turn searches a large folder", { timeout: 30_000 }, 
 
   it("takes a message queued while it searches, and sends it after", async () => {
     const model = new ScriptedModel([searching, () => text("Not found."), () => text("answer two")]);
-    const runner = runnerWith(model);
+    const runner = queueingRunner(model);
     const s = store.create();
     expect(await duringSearch(runner, s.id, [() => runner.enqueue(s.id, "two", [])])).toEqual([true]);
     await until(() => model.requests.length === 3 && store.get(s.id)!.status === "idle");
@@ -1331,7 +1421,7 @@ describe("the queue while a turn searches a large folder", { timeout: 30_000 }, 
 
   it("takes another message behind one already queued", async () => {
     const model = new ScriptedModel([searching, () => text("Not found."), () => text("answer two"), () => text("answer three")]);
-    const runner = runnerWith(model);
+    const runner = queueingRunner(model);
     const s = store.create();
     const landed = await duringSearch(runner, s.id, [() => runner.enqueue(s.id, "two", []), () => runner.enqueue(s.id, "three", [])]);
     expect(landed).toEqual([true, true]);
@@ -1341,7 +1431,7 @@ describe("the queue while a turn searches a large folder", { timeout: 30_000 }, 
 
   it("changes a queued message while it searches", async () => {
     const model = new ScriptedModel([searching, () => text("Not found."), () => text("answer")]);
-    const runner = runnerWith(model);
+    const runner = queueingRunner(model);
     const s = store.create();
     let id = "";
     const landed = await duringSearch(runner, s.id, [() => (id = runner.enqueue(s.id, "two", []).id), () => expect(runner.editQueued(s.id, id, "two, changed")).toBe(true)]);
@@ -1352,7 +1442,7 @@ describe("the queue while a turn searches a large folder", { timeout: 30_000 }, 
 
   it("removes a queued message while it searches", async () => {
     const model = new ScriptedModel([searching, () => text("Not found."), () => text("answer three")]);
-    const runner = runnerWith(model);
+    const runner = queueingRunner(model);
     const s = store.create();
     let id = "";
     const landed = await duringSearch(runner, s.id, [
@@ -1371,7 +1461,7 @@ describe("a queued message that cannot be sent", () => {
     const warned: string[] = [];
     host.log = { info() {}, warn: (m: string) => void warned.push(m) } as never;
     const model = new GatedModel();
-    const runner = runnerWith(model as unknown as ScriptedModel);
+    const runner = queueingRunner(model);
     const s = store.create();
     const first = runner.send(s.id, "one");
     await until(() => model.waiting === 1);
