@@ -1858,7 +1858,7 @@ describe("approval rows: editor restarts and ue-mcp actions that delete or overw
     await until(waiting(s.id));
     expect(fs.readFileSync(path.join(host.projectDir, "a.txt"), "utf-8")).toBe("x");
     expect(host.published.filter((e) => e.type === "approval.requested")).toHaveLength(1);
-    expect(store.get(s.id)!.approvals![0]).toMatchObject({ tool: "write_file", path: elsewhere });
+    expect(store.get(s.id)!.approvals![0]).toMatchObject({ tool: "write_file", path: elsewhere, outside: "changes a file outside the project" });
     runner.answerApproval(s.id, store.get(s.id)!.approvals![0].id, "deny");
     await turn;
     expect(fs.existsSync(elsewhere)).toBe(false);

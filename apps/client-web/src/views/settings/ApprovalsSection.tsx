@@ -22,8 +22,8 @@ const RULES: ReadonlyArray<{ id: ApprovalRule; name: string }> = [{ id: "ask", n
 /** Shell commands and file changes: allowed inside the project folder, or anywhere on this machine. */
 const SCOPED_RULES: ReadonlyArray<{ id: ApprovalRule; name: string }> = [
   { id: "ask", name: "Ask" },
-  { id: "project", name: "In project" },
-  { id: "allow", name: "Anywhere" },
+  { id: "project", name: "Allow in project" },
+  { id: "allow", name: "Allow anywhere" },
 ];
 
 export const DIALOG_MODES: { id: DialogMode; name: string; about: string }[] = [

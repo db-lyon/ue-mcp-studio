@@ -570,6 +570,8 @@ export interface ApprovalRequest {
   reason?: string;
   /** ue_mcp: the action that deletes or overwrites, and its arguments. */
   call?: { category: string; method: string; args: Record<string, unknown> };
+  /** Set when the rule is "Allow in project" and the call reaches outside it: why it asks, worded to follow "it". */
+  outside?: string;
   at: string;
 }
 

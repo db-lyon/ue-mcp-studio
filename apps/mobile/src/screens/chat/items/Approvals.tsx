@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { ScrollView, Text, View, useWindowDimensions } from "react-native";
 import type { ApprovalDecision, ApprovalRequest } from "@ue-mcp-studio/shared";
-import { APPROVAL_KIND, approvalTitle, restartLine } from "@ue-mcp-studio/client-core";
+import { APPROVAL_KIND, approvalTitle, outsideLine, restartLine } from "@ue-mcp-studio/client-core";
 import { Banner, baseFont, ContentButton, font, labelFont, Output, useTheme, type Theme } from "../../../ui";
 import { useProjectNav } from "../../../nav";
 import { haptic } from "../../../native/haptics";
@@ -96,6 +96,7 @@ export function ApprovalCard({ sessionId, approval: a }: { sessionId: string; ap
           <DiffView lines={a.diff ?? []} label={`Changes to ${a.path}`} maxHeight={outputMax} />
         </>
       )}
+      {a.outside ? <Text style={small}>{outsideLine(a.outside)}</Text> : null}
       {error ? <Banner kind="bad">{error}</Banner> : null}
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginVertical: 6 }}>
         <ContentButton kind="primary" title="Allow" disabled={sent !== null} onPress={() => answer("allow")} />

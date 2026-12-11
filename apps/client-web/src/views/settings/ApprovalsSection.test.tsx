@@ -45,15 +45,15 @@ describe("Approvals & review: before it acts", () => {
     expect(checked("Stop, start, restart or rebuild the editor", "Ask")).toBe(true);
   });
 
-  it("offers In project and Anywhere for commands and file changes only", async () => {
+  it("offers Allow in project and Allow anywhere for commands and file changes only", async () => {
     await show();
     const shell = screen.getByRole("radiogroup", { name: "Shell commands" });
-    expect([...shell.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Ask", "In project", "Anywhere"]);
+    expect([...shell.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Ask", "Allow in project", "Allow anywhere"]);
     const restart = screen.getByRole("radiogroup", { name: "Stop, start, restart or rebuild the editor" });
     expect([...restart.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Ask", "Allow"]);
     await act(async () => void fireEvent.click(shell.querySelectorAll("button")[1]));
     expect(m.saveSettings).toHaveBeenCalledWith({ approvals: { shell: "project" } });
-    expect(checked("Shell commands", "In project")).toBe(true);
+    expect(checked("Shell commands", "Allow in project")).toBe(true);
   });
 });
 

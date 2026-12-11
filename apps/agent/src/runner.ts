@@ -33,7 +33,7 @@ import { TOOLS, WORK_TOOLS, editorConnected, executeTool, forModel, packageFile,
 import type Anthropic from "@anthropic-ai/sdk";
 import { approvalFor, localToolDefinitions, shell } from "./local-tools.js";
 import { WEB_SEARCH_TOOL } from "./web-search.js";
-import { callInsideProject } from "./project-scope.js";
+import { callOutsideReason } from "./project-scope.js";
 import { MICRO_LINE, microSurface, withSurface, type EditorSurface } from "./context-surface.js";
 
 /** Set by the release bundle: false leaves the Agent SDK out of it. Unset in development and tests. */
@@ -3231,8 +3231,9 @@ ${result}`);
     // A bad input fails in the executor without changing anything.
     if (validateInput(name, input)) return null;
     const rule = this.o.approvals?.()[kind];
+    const outside = rule === "project" ? callOutsideReason(this.o.host.projectDir, name, input) : null;
     const asks = rule
-      ? rule === "ask" || (rule === "project" && !callInsideProject(this.o.host.projectDir, name, input))
+      ? rule === "ask" || (rule === "project" && outside !== null)
       : (kind === "shell" || kind === "files") && (this.o.askBeforeChanges?.() ?? true);
     if (!asks) return null;
     if (s.allowed?.includes(SESSION_KEY[kind])) return null;
@@ -3245,7 +3246,7 @@ ${result}`);
     const parent = entry?.parent ?? null;
     const agent = parent ? s.transcript.find((t) => t.kind === "tool" && t.call.id === parent) : undefined;
     const subagent = agent?.kind === "tool" ? (agent.call.input as { description?: unknown }).description : undefined;
-    const req: ApprovalRequest = { id: crypto.randomUUID(), toolUseId, parent, ...(typeof subagent === "string" ? { subagent } : {}), ...preview, at: now() };
+    const req: ApprovalRequest = { id: crypto.randomUUID(), toolUseId, parent, ...(typeof subagent === "string" ? { subagent } : {}), ...preview, ...(outside ? { outside } : {}), at: now() };
     const decision = await this.waitForAnswer(s, req, name, signal);
     if (decision === "session") s.allowed = [...new Set([...(s.allowed ?? []), SESSION_KEY[kind]])];
     this.o.store.save(s);
