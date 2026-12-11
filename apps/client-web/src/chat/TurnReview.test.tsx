@@ -90,6 +90,13 @@ describe("the turn card", () => {
     expect(within(row("Config/DefaultGame.ini")).getByRole("button", { name: "Revert" })).toBeTruthy();
   });
 
+  it("marks Keep and Revert apart, so their colours read in a long turn", () => {
+    card();
+    const r = row("Content/BP_Door.uasset");
+    expect(within(r).getByRole("button", { name: "Keep" }).classList.contains("review-keep")).toBe(true);
+    expect(within(r).getByRole("button", { name: "Revert" }).classList.contains("review-revert")).toBe(true);
+  });
+
   it("keeps an item", async () => {
     m.reviewKeep.mockResolvedValue({ review: withItem("Content/BP_Door.uasset", { state: "kept" }) });
     card();

@@ -167,8 +167,8 @@ export function TurnReviewCard({ review: saved }: { review: TurnReview }) {
                       ) : (
                         <>
                           {reviewOpenTarget(it, onRemotePage()) && <button className="small-button" onClick={() => openItem(it)}>Open</button>}
-                          {it.state === "pending" && <button className="small-button" disabled={!!busy} onClick={() => keep([it.path])}>Keep</button>}
-                          {!it.conflict && <button className="small-button" disabled={!!busy} onClick={() => revert([it.path])}>Revert</button>}
+                          {it.state === "pending" && <button className="small-button review-keep" disabled={!!busy} onClick={() => keep([it.path])}>Keep</button>}
+                          {!it.conflict && <button className="small-button review-revert" disabled={!!busy} onClick={() => revert([it.path])}>Revert</button>}
                         </>
                       )}
                     </span>
