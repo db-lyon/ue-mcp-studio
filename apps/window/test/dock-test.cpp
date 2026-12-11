@@ -865,6 +865,22 @@ int main() {
     CHECK(ide::pickFiles({L"Vale.uproject", L".sln"}, L"Vale").solution.empty());
   });
 
+  test("a project inside an engine source tree finds UE5.sln one folder up, its own folder first", [] {
+    ide::NearFiles up = ide::pickFilesNear({L"Futz.uproject"}, {L"UE5.sln", L"UE5.code-workspace", L"GenerateProjectFiles.bat"}, L"Futz");
+    CHECK(up.files.solution == L"UE5.sln");
+    CHECK(up.solutionAbove);
+    CHECK(up.files.workspace == L"UE5.code-workspace");
+    CHECK(up.workspaceAbove);
+    ide::NearFiles own = ide::pickFilesNear({L"Futz.uproject", L"Futz.sln"}, {L"UE5.sln", L"UE5.code-workspace"}, L"Futz");
+    CHECK(own.files.solution == L"Futz.sln");
+    CHECK(!own.solutionAbove);
+    CHECK(own.files.workspace == L"UE5.code-workspace");
+    CHECK(own.workspaceAbove);
+    ide::NearFiles none = ide::pickFilesNear({L"Futz.uproject"}, {}, L"Futz");
+    CHECK(none.files.solution.empty());
+    CHECK(!none.solutionAbove);
+  });
+
   test("project files come from the project's engine, or the .uproject's own shell verb", [] {
     CHECK(ide::association(R"({"FileVersion":3,"EngineAssociation":"5.8"})") == "5.8");
     CHECK(ide::association(R"({"FileVersion":3})") == "");

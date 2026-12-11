@@ -893,11 +893,13 @@ std::wstring projectName(const std::wstring& uproject) {
   return file.size() > 9 ? file.substr(0, file.size() - 9) : file;
 }
 
-/** The project's solution and workspace, as full paths. */
+/** The project's solution and workspace, as full paths: from its folder, else the folder above it (an engine source tree's UE5.sln). */
 ide::Files filesOf(const std::wstring& dir, const std::wstring& uproject) {
-  ide::Files f = ide::pickFiles(namesIn(dir), projectName(uproject));
-  if (!f.solution.empty()) f.solution = join(dir, f.solution);
-  if (!f.workspace.empty()) f.workspace = join(dir, f.workspace);
+  std::wstring up = dirOf(dir);
+  ide::NearFiles n = ide::pickFilesNear(namesIn(dir), up.empty() ? std::vector<std::wstring>() : namesIn(up), projectName(uproject));
+  ide::Files f = n.files;
+  if (!f.solution.empty()) f.solution = join(n.solutionAbove ? up : dir, f.solution);
+  if (!f.workspace.empty()) f.workspace = join(n.workspaceAbove ? up : dir, f.workspace);
   return f;
 }
 

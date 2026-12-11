@@ -196,4 +196,33 @@ inline Files pickFiles(const std::vector<std::wstring>& names, const std::wstrin
   return f;
 }
 
+/** Files picked from the project's folder or the one above it, and which came from above. */
+struct NearFiles {
+  Files files;
+  bool solutionAbove = false;
+  bool workspaceAbove = false;
+};
+
+/**
+ * The project's solution and workspace from its own folder, else from the
+ * folder above: a project inside an engine source tree has UE5.sln and
+ * UE5.code-workspace one level up (#543). `here` and `above` are bare file
+ * names; the project's own folder wins wherever it has one.
+ */
+inline NearFiles pickFilesNear(const std::vector<std::wstring>& here, const std::vector<std::wstring>& above, const std::wstring& project) {
+  NearFiles n;
+  n.files = pickFiles(here, project);
+  if (!n.files.solution.empty() && !n.files.workspace.empty()) return n;
+  Files up = pickFiles(above, project);
+  if (n.files.solution.empty() && !up.solution.empty()) {
+    n.files.solution = up.solution;
+    n.solutionAbove = true;
+  }
+  if (n.files.workspace.empty() && !up.workspace.empty()) {
+    n.files.workspace = up.workspace;
+    n.workspaceAbove = true;
+  }
+  return n;
+}
+
 }  // namespace ide
