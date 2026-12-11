@@ -24,6 +24,7 @@ import type { MessageParam } from "../providers.js";
 import type { TokenUsage } from "../usage.js";
 import { isContextOverflow } from "../compaction.js";
 import { isDeclined } from "../declined.js";
+import { planUsage, type ClaudeRateLimit } from "../plan-usage.js";
 import { HarnessClient, type HarnessClientOptions } from "./client.js";
 import type { ConsentGate } from "../consent.js";
 import type { AgentSpec, AgentStart, EntryEvent, HarnessMessage, HarnessRequest, LedgerUsage, LocalGate, LocalOutcome, UserContent } from "./protocol.js";
@@ -558,6 +559,7 @@ export class DurableTurns {
     const parent = e.parent;
     const at = new Date().toISOString();
     if (e.role === "assistant") {
+      if (e.rateLimit) planUsage.claude(e.rateLimit as ClaudeRateLimit);
       if (!parent) this.lastAnswer.set(s.id, { said: !!(this.lastAnswer.get(s.id)?.said || e.text?.trim() || e.toolCalls?.length), stopReason: e.stopReason ?? "" });
       if (e.usage && (e.usage.input || e.usage.output)) this.h.spent(s, parent, e.usage, e.model || "", !this.ledgerMode());
       if (!parent) {

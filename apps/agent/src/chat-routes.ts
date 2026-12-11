@@ -110,6 +110,7 @@ import { ensureRuntime } from "./runtime.js";
 import { userHome } from "./instructions.js";
 import { replyImages } from "./reply-images.js";
 import { loadout } from "./native.js";
+import { planUsage } from "./plan-usage.js";
 import { composeNative, modelOf, toolsFor, type NativeHelper, type NativeRun } from "./native-runtime.js";
 import { KEY_PROVIDER_IDS, STUDIO_PLAN_AVAILABLE, conventionOf, endpointIdOf, endpointVendor, type KeyProviderId, type SessionModel, type VendorId } from "@ue-mcp-studio/shared";
 
@@ -720,6 +721,12 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
     const file = req.query.path;
     if (typeof file !== "string" || !file) return bad("query must name ?path=");
     return { body: await diffOf(api.projectDir, file) };
+  });
+
+  /** The sign-in plans' usage as their services last reported it, for the sign-ins still signed in; `now` lets a client place the readings in time. */
+  api.route("GET", "/plan-usage", () => {
+    const on = signedIn();
+    return { body: { plans: planUsage.list().filter((p) => on[p.signIn]), now: Date.now() } };
   });
 
   api.route("GET", "/models", async () => {

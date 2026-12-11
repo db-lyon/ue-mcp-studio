@@ -40,6 +40,7 @@ export * from "./chat-view.js";
 export * from "./review-view.js";
 export * from "./forms.js";
 export * from "./copy-reply.js";
+export * from "./plan-usage.js";
 export * from "./asset-tile.js";
 export * from "./reply-image.js";
 export * from "./project-switch.js";

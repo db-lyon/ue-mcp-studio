@@ -17,6 +17,7 @@ import { pillsFor } from "../chat/pill-providers";
 import { PillRow } from "../chat/Pills";
 import { Threads } from "../chat/Threads";
 import { ContextMeter, ContextWarning } from "../chat/ContextMeter";
+import { PlanUsageSection, PlanWarningBar, usePlanUsage } from "../chat/PlanUsage";
 import { CompactContext } from "../chat/Compaction";
 import { SessionRow } from "../chat/SessionRow";
 import { AgentsGlyph, CheckpointsGlyph, Composer, type BarUtility } from "../chat/Composer";
@@ -33,7 +34,7 @@ import { AssetLinksContext, AssetTranscriptContext, useAssetLinks } from "../cha
 import { readLocation, writeLocation } from "../location";
 import { useSessionFocus } from "../focus";
 import { chatPane } from "../chat/pane";
-import { DetailLoader, NO_LIVE, applyLive, chatDialogs, composerPlaceholder, composerQueues, composerTarget, sessionGone, toMainFromThread, type LiveParts } from "@ue-mcp-studio/client-core";
+import { DetailLoader, NO_LIVE, applyLive, planWarning, chatDialogs, composerPlaceholder, composerQueues, composerTarget, sessionGone, toMainFromThread, type LiveParts } from "@ue-mcp-studio/client-core";
 import { SessionLoading, SessionRowsLoading } from "../chat/Skeleton";
 import { ChatHeader } from "../chat/ChatHeader";
 import { Sheet } from "../chat/Sheet";
@@ -477,6 +478,10 @@ export function ChatView({ daemon, nav, active = true, onSettings }: {
   };
 
   const busy = detail?.status === "running" || detail?.status === "waiting";
+  // The sign-in plans' usage limits (#676): read as each turn ends, warned about from 80 % used.
+  const plan = usePlanUsage(busy);
+  const planWarn = plan ? planWarning(plan.plans, plan.now) : null;
+  const [planDismissed, setPlanDismissed] = useState<string | null>(null);
   // The calls waiting for approval, so the thread a call waits in says it waits on the user.
   const asked = useMemo(() => new Set((detail?.approvals ?? []).map((a) => a.toolUseId)), [detail?.approvals]);
   // The pills above the composer, from the session's tool-call facts. Escape, a click or a sent message clears the row.
@@ -705,6 +710,7 @@ export function ChatView({ daemon, nav, active = true, onSettings }: {
             {meterView && meterView.level === "high" && !compacting && warnKey !== warnDismissed && (
               <ContextWarning view={meterView} runtime={runtimeCompacts} busy={busy} onCompact={() => compactNow()} onDismiss={() => setWarnDismissed(warnKey)} />
             )}
+            {planWarn && planWarn.key !== planDismissed && <PlanWarningBar warning={planWarn} onDismiss={() => setPlanDismissed(planWarn.key)} />}
             {!disconnected && <PillRow pills={pills} actions={{}} onClear={clearPills} />}
             <ErrorBoundary what="The working line" where="Chat > Working line" resetKey={detail.id}>
               <WorkingLine detail={detail} />
@@ -749,6 +755,7 @@ export function ChatView({ daemon, nav, active = true, onSettings }: {
                     route={modelSettings.route}
                     onCompact={() => compactNow()}
                     owner={openThread ? "Main" : undefined}
+                    plans={<PlanUsageSection answer={plan} route={modelSettings.route} />}
                   />
                 )}
               </>}

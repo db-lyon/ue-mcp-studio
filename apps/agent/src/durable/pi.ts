@@ -451,6 +451,9 @@ function summarize(e: { id: string; kind: string; conversationId: string; model?
   const text = content.filter((c) => c.type === "text").map((c) => String(c.text ?? "")).join("");
   if (m.role === "assistant") {
     const u = m.usage as Record<string, number> | undefined;
+    const limit = Array.isArray(m.diagnostics)
+      ? (m.diagnostics as Array<{ type?: unknown; details?: unknown }>).filter((d) => d?.type === "claude-code.rate-limit" && d.details && typeof d.details === "object").pop()
+      : undefined;
     return {
       ...base,
       role: "assistant",
@@ -460,6 +463,7 @@ function summarize(e: { id: string; kind: string; conversationId: string; model?
       model: String(m.model ?? ""),
       stopReason: String(m.stopReason ?? ""),
       ...(m.errorMessage ? { errorMessage: String(m.errorMessage) } : {}),
+      ...(limit ? { rateLimit: limit.details as Record<string, unknown> } : {}),
     };
   }
   if (m.role === "toolResult") return { ...base, role: "toolResult", text, callId: String(m.toolCallId), toolName: String(m.toolName ?? ""), isError: !!m.isError };

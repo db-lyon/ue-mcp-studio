@@ -10,6 +10,7 @@ import { sseLines } from "./openai-compat.js";
 import { openaiEffort, withEffort } from "./effort.js";
 import { openaiUsage, type TokenUsage } from "./usage.js";
 import { fetchRetrying } from "./retry.js";
+import { planUsage, resetSentence, type PlanUsageStore } from "./plan-usage.js";
 
 export const RESPONSES_URL = "https://api.openai.com/v1/responses";
 
@@ -73,6 +74,18 @@ const USAGE_ERRORS: Record<string, string> = {
   subscription_sharing_usage_unavailable: "Your ChatGPT plan's usage is not available to other apps right now. Press Retry later, or pick another model or an API key in the model picker.",
 };
 
+/** A plan-usage error in words, with when the limit resets where the error or the last reply said it; null for any other error. */
+function usageError(err: { code?: string; message?: string; type?: string; resets_at?: unknown; resets_in_seconds?: unknown } | undefined, plans: PlanUsageStore = planUsage): string | null {
+  const code = err?.code ?? err?.type;
+  if (code === "usage_limit_reached" || code === "subscription_sharing_usage_limit_exceeded") {
+    plans.chatgptLimit(err);
+    const text = USAGE_ERRORS.subscription_sharing_usage_limit_exceeded;
+    const reset = resetSentence(plans.resetOf("chatgpt"));
+    return reset ? text.replace("for now.", `for now.${reset}`) : text;
+  }
+  return (code && USAGE_ERRORS[code]) ?? null;
+}
+
 /** Fold a Responses event stream into one turn. Rejects unless the stream ends in response.completed. */
 export async function readResponsesStream(lines: AsyncIterable<string>, onText: (text: string) => void): Promise<ModelTurn> {
   const content: ContentBlock[] = [];
@@ -115,7 +128,7 @@ export async function readResponsesStream(lines: AsyncIterable<string>, onText: 
       usage = openaiUsage(e.response?.usage);
     } else if (e.type === "response.failed" || e.type === "error") {
       const err = e.response?.error ?? (e as unknown as { error?: { code?: string; message?: string } }).error;
-      throw new Error((err?.code && USAGE_ERRORS[err.code]) ?? `ChatGPT: ${err?.message ?? err?.code ?? "the response failed"}`);
+      throw new Error(usageError(err) ?? `ChatGPT: ${err?.message ?? err?.code ?? "the response failed"}`);
     } else if (e.type === "response.incomplete") {
       const reason = e.response?.incomplete_details?.reason ?? "incomplete";
       // Cut off at the output limit: what came is kept, and the loop asks the model to go on.
@@ -134,6 +147,7 @@ export class ResponsesProvider implements ModelProvider {
   constructor(
     private readonly accessToken: () => Promise<string>,
     private readonly fetchImpl: typeof fetch = fetch,
+    private readonly plans: PlanUsageStore = planUsage,
   ) {}
 
   /** Off once the endpoint refused the native search; turns go on without it. */
@@ -156,15 +170,19 @@ export class ResponsesProvider implements ModelProvider {
       headers: { "content-type": "application/json", authorization: `Bearer ${await this.accessToken()}` },
       body: JSON.stringify(toResponsesRequest(req, this.search)),
     });
+    if (res.headers) this.plans.chatgptHeaders(res.headers);
     if (!res.ok || !res.body) {
       const text = await res.text().catch(() => "");
       let message = text;
+      let limit: string | null = null;
       try {
-        message = (JSON.parse(text) as { error?: { message?: string } }).error?.message ?? text;
+        const err = (JSON.parse(text) as { error?: { message?: string; code?: string; type?: string } }).error;
+        message = err?.message ?? text;
+        limit = usageError(err, this.plans);
       } catch {
         // Not JSON: show it as it came.
       }
-      throw Object.assign(new Error(`ChatGPT ${res.status}: ${message.slice(0, 300)}`), { status: res.status });
+      throw Object.assign(new Error(limit ?? `ChatGPT ${res.status}: ${message.slice(0, 300)}`), { status: res.status });
     }
     return readResponsesStream(sseLines(res.body), onText);
   }

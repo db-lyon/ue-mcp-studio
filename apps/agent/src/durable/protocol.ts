@@ -128,6 +128,8 @@ export interface EntryEvent {
   model?: string;
   stopReason?: string;
   errorMessage?: string;
+  /** The Claude runtime's last rate-limit info for this answer (its claude-code.rate-limit diagnostic): the plan's usage. */
+  rateLimit?: Record<string, unknown>;
   /** A compaction's summary. */
   summary?: string;
 }

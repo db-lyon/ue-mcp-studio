@@ -22,6 +22,7 @@ import { LOCAL_TOOL_NAMES, localToolDefinitions } from "./local-tools.js";
 import { REPLY_DESCRIPTION, REPLY_TOOL_NAME, messagesIn } from "./subagent-inbox.js";
 import { SUBAGENT_TOOLS, SUBAGENT_TOOL_NAMES } from "./subagent-tools.js";
 import { USER_TOOLS, USER_TOOL_NAMES } from "./user-tools.js";
+import { planUsage, resetSentence, type ClaudeRateLimit } from "./plan-usage.js";
 
 const SERVER = "studio";
 const PREFIX = `mcp__${SERVER}__`;
@@ -328,7 +329,7 @@ export function endedText(subtype: string): string {
 export function claudeErrorText(code: string): string {
   switch (code) {
     case "rate_limit":
-      return "Claude: your Claude plan's usage limit is reached for now. Press Retry once it resets, or pick another model or an API key in the model picker.";
+      return `Claude: your Claude plan's usage limit is reached for now.${resetSentence(planUsage.resetOf("claude"))} Press Retry once it resets, or pick another model or an API key in the model picker.`;
     case "authentication_failed":
       return "Claude: the sign-in is no longer valid. Sign in to Claude again in the model picker, then press Retry.";
     case "billing_error":
@@ -510,6 +511,9 @@ export async function runSubscriptionTurn(t: SubscriptionTurn): Promise<string |
         else if (m.compact_result === "failed") t.onCompaction?.({ failed: m.compact_error || "The conversation could not be compacted." });
       } else if (m.type === "system" && "subtype" in m && m.subtype === "compact_boundary") {
         t.onCompaction?.({ trigger: m.compact_metadata.trigger, before: m.compact_metadata.pre_tokens, ...(m.compact_metadata.post_tokens !== undefined ? { after: m.compact_metadata.post_tokens } : {}) });
+      }
+      else if ((m as { type: string }).type === "rate_limit_event") {
+        planUsage.claude((m as unknown as { rate_limit_info?: ClaudeRateLimit }).rate_limit_info);
       }
       else if (m.type === "stream_event") {
         const e = m.event;

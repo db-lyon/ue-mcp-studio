@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { contextView, type ContextUsage, type ContextView, type SessionSpend } from "@ue-mcp-studio/shared";
 import { compactHint, compactLabel, compactLine, contextLabel, contextRing, contextWarningText, dollars, pct, planCoversLine, tipLines, tokenCount } from "@ue-mcp-studio/client-core";
 import { keepInView } from "./keepInView";
@@ -39,7 +39,9 @@ export function ContextRing({ view, className = "" }: { view: ContextView; class
  * on a touch screen), it has the numbers behind it, Compact now, and the
  * session's totals, which are spend, not context.
  */
-export function ContextMeter({ context, totals, model, modelName, nameOf = (id) => id, listedWindow, busy, compacting, runtime, route = null, onCompact, owner }: {
+export function ContextMeter({ context, totals, model, modelName, nameOf = (id) => id, listedWindow, busy, compacting, runtime, route = null, onCompact, owner, plans }: {
+  /** The sign-in plans' usage, shown last in the details (#676). */
+  plans?: ReactNode;
   context: ContextUsage | undefined;
   totals: SessionSpend | undefined;
   /** The model the next turn runs on, by id, and as the picker names it. */
@@ -149,6 +151,7 @@ export function ContextMeter({ context, totals, model, modelName, nameOf = (id) 
               <p className="dim small">Spend adds up every request. Context is only what the next request starts from.</p>
             </>
           )}
+          {plans}
         </div>
       )}
     </div>
