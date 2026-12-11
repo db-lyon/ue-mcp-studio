@@ -77,6 +77,8 @@ interface StoredSettings {
   usage: UsageSettings;
   /** What each kind of action does first: ask, or go ahead. Replaces askBeforeChanges, which is still written for an older Studio. */
   approvals: Approvals;
+  /** "Allow in project" also covers the engine's folder (#551). Off until switched on. */
+  engineInProject: boolean;
   /**
    * The user picked provider and model. False on a new install until they do,
    * and after the endpoint their model ran on is removed: the model then
@@ -215,13 +217,14 @@ export class SettingsStore {
         dialogPolicy: dialogPolicyOf(raw.dialogPolicy) ?? DEFAULT_DIALOG_POLICY,
         usage: usageOf(raw.usage),
         approvals: approvalsOf(raw),
+        engineInProject: raw.engineInProject === true,
         // Written before the field: the provider and model in it were the user's.
         modelChosen: raw.modelChosen !== false,
         experiments: experimentsOf(raw.experiments),
       };
     } catch {
       // No settings yet: a new install, which asks before every kind of change and has picked no model.
-      return { provider: "anthropic", model: DEFAULT_MODEL, routeOrder: DEFAULT_ROUTE_ORDER, effort: DEFAULT_EFFORT, gatewayUrl: DEFAULT_GATEWAY_URL, theme: "ue-mcp", askBeforeChanges: true, reviewTurns: true, composerHeight: null, dialogPolicy: DEFAULT_DIALOG_POLICY, usage: { ...DEFAULT_USAGE }, approvals: { ...DEFAULT_APPROVALS }, modelChosen: false, experiments: { ...DEFAULT_EXPERIMENTS } };
+      return { provider: "anthropic", model: DEFAULT_MODEL, routeOrder: DEFAULT_ROUTE_ORDER, effort: DEFAULT_EFFORT, gatewayUrl: DEFAULT_GATEWAY_URL, theme: "ue-mcp", askBeforeChanges: true, reviewTurns: true, composerHeight: null, dialogPolicy: DEFAULT_DIALOG_POLICY, usage: { ...DEFAULT_USAGE }, approvals: { ...DEFAULT_APPROVALS }, engineInProject: false, modelChosen: false, experiments: { ...DEFAULT_EXPERIMENTS } };
     }
   }
 
@@ -322,6 +325,10 @@ export class SettingsStore {
         if (!approvalRuleFits(k as ApprovalKind, v)) throw new Error(`approvals.${k} must be ask${PROJECT_SCOPED_KINDS.includes(k as ApprovalKind) ? ", project" : ""} or allow`);
       }
       s.approvals = { ...s.approvals, ...u.approvals };
+    }
+    if (u.engineInProject !== undefined) {
+      if (typeof u.engineInProject !== "boolean") throw new Error("engineInProject must be a boolean");
+      s.engineInProject = u.engineInProject;
     }
     // Kept for a Studio from before the rows: it asks before changes when either of its two kinds asks.
     s.askBeforeChanges = s.approvals.shell === "ask" || s.approvals.files === "ask";
@@ -457,6 +464,11 @@ export class SettingsStore {
   /** What each kind of action does first. */
   approvals(): Approvals {
     return this.stored().approvals;
+  }
+
+  /** Whether "Allow in project" also covers the engine's folder. */
+  engineInProject(): boolean {
+    return this.stored().engineInProject;
   }
 
   /** How much a turn may spend, and on what. */

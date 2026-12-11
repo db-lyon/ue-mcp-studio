@@ -65,6 +65,9 @@ export function settingsOf(raw: unknown): StudioSettings {
     theme: oneOf<StudioTheme>(s.theme, STUDIO_THEMES, "ue-mcp"),
     askBeforeChanges: s.askBeforeChanges !== false,
     approvals: approvalsOf(s),
+    engineInProject: s.engineInProject === true,
+    // Absent from an agent too old to look: undefined, which the switch's help says.
+    ...(typeof s.engineDir === "string" || s.engineDir === null ? { engineDir: s.engineDir as string | null } : {}),
     reviewTurns: s.reviewTurns !== false,
     composerHeight: typeof s.composerHeight === "number" ? s.composerHeight : null,
     dialogPolicy: dialogPolicyOf(s.dialogPolicy) ?? DEFAULT_DIALOG_POLICY,

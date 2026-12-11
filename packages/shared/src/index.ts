@@ -165,6 +165,10 @@ export interface StudioSettings {
   askBeforeChanges: boolean;
   /** What each kind of action does first, in Approvals & review. */
   approvals: Approvals;
+  /** "Allow in project" also covers the engine's folder (#551). Absent from an older agent: off. */
+  engineInProject?: boolean;
+  /** The project's Engine folder as Studio found it, or null when it could not. Absent from an older agent. */
+  engineDir?: string | null;
   /** Checkpoint each turn and show what it changed, for sessions that have not set their own (per-turn review). */
   reviewTurns: boolean;
   /** The height dragged on the chat composer's divider, in pixels, or null for the default. */
@@ -213,6 +217,7 @@ export interface StudioSettingsUpdate {
   /** The old switch: sets the shell and file rows together. */
   askBeforeChanges?: boolean;
   approvals?: Partial<Approvals>;
+  engineInProject?: boolean;
   reviewTurns?: boolean;
   composerHeight?: number | null;
   dialogPolicy?: DialogPolicy;

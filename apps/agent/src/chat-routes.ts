@@ -73,6 +73,7 @@ import { AccountSource } from "./account-source.js";
 import { AttachmentStore } from "./attachments.js";
 import { detectVcs, diffOf, listChanges } from "./vcs.js";
 import { Updater, readChannel, writeChannel } from "./updates.js";
+import { findEngineDir } from "./engine-dir.js";
 import { DEFERRED_STEPS, UpdateQueue, type DeferredStep } from "./update-queue.js";
 import { issueBody, submitFeedback, validate, type Environment } from "./feedback.js";
 import * as fs from "node:fs";
@@ -245,6 +246,12 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
     return out;
   };
 
+  // The project's Engine folder, found once a minute at most: it moves only when the project changes engine.
+  let engineFound: { at: number; dir: string | null } | null = null;
+  const engineDir = (): string | null => {
+    if (!engineFound || Date.now() - engineFound.at > 60_000) engineFound = { at: Date.now(), dir: findEngineDir(api.projectDir) };
+    return engineFound.dir;
+  };
   const view = (): StudioSettings => {
     const { keys, ...rest } = settings.view();
     const login = settings.accountToken() ? settings.accountLogin() ?? "your account" : null;
@@ -253,6 +260,7 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
       route: route(),
       connected: { ...signedIn(), ...keys },
       endpoints: endpoints.list().length,
+      engineDir: engineDir(),
       signInAccounts: signInAccounts(),
       account: login ? { login, via: "studio", ...settings.accountProfile() } : account.registryLogin() ? { login: account.registryLogin()!.login, via: "ue-mcp-login", ...accountRoutes.registryProfile() } : null,
     };
@@ -382,6 +390,10 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
     },
     askBeforeChanges: () => settings.askBeforeChanges(),
     approvals: () => settings.approvals(),
+    scopeDirs: () => {
+      const dir = settings.engineInProject() ? engineDir() : null;
+      return dir ? [dir] : [];
+    },
     effects,
     native: nativeRun,
     flows: new FlowCaller({ endpoint, subscribe: (listener) => api.events.subscribe((e) => listener(e)) }),
