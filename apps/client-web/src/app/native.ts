@@ -42,6 +42,14 @@ export interface Background {
   error?: string;
 }
 
+/** A crash report under the project's Saved\Crashes: its folder, when it was written, and Unreal's error message. */
+export interface LastCrash {
+  name: string;
+  at: string;
+  message: string;
+  dir: string;
+}
+
 export interface JobState {
   running: boolean;
   ok: boolean;
@@ -181,6 +189,10 @@ export interface AppHost {
   denyconsent?(arg: { key: string; id: string }): Promise<Done>;
   /** Without a uproject, opens a file picker; with one, adds (shows again) that project. */
   addproject(arg?: { uproject: string }): Promise<Done>;
+  /** The newest crash Unreal wrote for a project (#367); absent from an older host. */
+  lastcrash?(arg: { uproject: string }): Promise<{ ok: boolean; crash?: LastCrash | null; error?: string }>;
+  /** One zip of a project's logs and reports for a bug report (#367); absent from an older host. */
+  diagnostics?(arg: { key: string; uproject: string; status?: string }): Promise<{ ok: boolean; path?: string; error?: string }>;
   /** The notification area and starting with Windows (#365); absent from an older host. */
   getbackground?(): Promise<Background>;
   setbackground?(arg: { tray?: boolean; startup?: boolean }): Promise<Background>;

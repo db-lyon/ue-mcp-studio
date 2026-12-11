@@ -43,6 +43,7 @@
 #include "job.h"
 #include "json.h"
 #include "uemcpinstall.h"
+#include "diag.h"
 #include "tray.h"
 #include "uemcpspec.h"
 #include "update.h"
@@ -1476,6 +1477,90 @@ std::string jobAnswer(int id, const char* failure) {
   return answer(v);
 }
 
+// ---------------------------------------------------------------- a project's health (#367)
+
+struct Crash {
+  std::wstring dir;
+  std::wstring name;
+  FILETIME at = {};
+};
+
+/** The newest crash Unreal wrote for a project: the latest folder under Saved\Crashes. */
+bool newestCrash(const std::wstring& projectDir, Crash& out) {
+  std::wstring crashes = join(join(projectDir, L"Saved"), L"Crashes");
+  WIN32_FIND_DATAW fd;
+  HANDLE h = FindFirstFileW(join(crashes, L"*").c_str(), &fd);
+  if (h == INVALID_HANDLE_VALUE) return false;
+  bool found = false;
+  do {
+    if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
+    if (!found || CompareFileTime(&fd.ftLastWriteTime, &out.at) > 0) {
+      out.at = fd.ftLastWriteTime;
+      out.name = fd.cFileName;
+      out.dir = join(crashes, fd.cFileName);
+      found = true;
+    }
+  } while (FindNextFileW(h, &fd));
+  FindClose(h);
+  return found;
+}
+
+std::string isoTime(const FILETIME& t) {
+  SYSTEMTIME s;
+  if (!FileTimeToSystemTime(&t, &s)) return "";
+  char buf[32];
+  snprintf(buf, sizeof buf, "%04d-%02d-%02dT%02d:%02d:%02dZ", s.wYear, s.wMonth, s.wDay, s.wHour, s.wMinute, s.wSecond);
+  return buf;
+}
+
+/** Copy every file directly in `from` into `to`. */
+void copyFiles(const std::wstring& from, const std::wstring& to) {
+  WIN32_FIND_DATAW fd;
+  HANDLE h = FindFirstFileW(join(from, L"*").c_str(), &fd);
+  if (h == INVALID_HANDLE_VALUE) return;
+  makeDirs(to);
+  do {
+    if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) CopyFileW(join(from, fd.cFileName).c_str(), join(to, fd.cFileName).c_str(), FALSE);
+  } while (FindNextFileW(h, &fd));
+  FindClose(h);
+}
+
+/**
+ * One zip for a bug report: the daemon's log and its discovery record (the
+ * token removed), the editor's log, the newest crash Unreal wrote, ue-mcp's
+ * install report for the project as the page last read it, and the machine
+ * report. Written under the app's data folder; answers its path.
+ */
+std::string diagnosticsBundle(const std::string& key, const std::wstring& uproject, const std::string& status) {
+  SYSTEMTIME now;
+  GetLocalTime(&now);
+  std::wstring dir = dirOf(uproject), file = uproject.substr(dir.size() + 1);
+  std::wstring project = file.substr(0, file.size() - 9);
+  std::wstring name = diag::bundleName(project, now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
+  std::wstring outDir = join(dataDir(), L"diagnostics");
+  std::wstring staging = join(outDir, name.substr(0, name.size() - 4));
+  removeTree(staging);
+  makeDirs(staging);
+  std::wstring daemons = daemonDir();
+  CopyFileW(join(daemons, widen(key) + L".log").c_str(), join(staging, L"daemon.log").c_str(), FALSE);
+  std::string discovery;
+  if (readFile(join(daemons, widen(key) + L".json"), discovery)) writeFile(join(staging, L"daemon-discovery.json"), diag::withoutToken(discovery));
+  CopyFileW(join(join(join(dir, L"Saved"), L"Logs"), project + L".log").c_str(), join(staging, L"editor.log").c_str(), FALSE);
+  Crash crash;
+  if (newestCrash(dir, crash)) copyFiles(crash.dir, join(staging, L"crash-" + crash.name));
+  if (!status.empty()) writeFile(join(staging, L"ue-mcp-status.json"), status);
+  CopyFileW(reportCache().c_str(), join(staging, L"machine-report.json").c_str(), FALSE);
+  std::wstring zip = join(outDir, name);
+  std::wstring tar = join(join(env(L"SystemRoot"), L"System32"), L"tar.exe");
+  Captured c = capture(L"\"" + tar + L"\" -a -c -f \"" + zip + L"\" -C \"" + staging + L"\" .", 120000);
+  removeTree(staging);
+  if (c.code != 0 || !exists(zip)) return okError("The bundle was not written: " + (c.err.empty() ? c.detail : c.err));
+  json::Value v = json::Value::object();
+  v.set("ok", json::Value::boolean(true));
+  v.set("path", json::Value::str(narrow(zip.c_str())));
+  return answer(v);
+}
+
 // ---------------------------------------------------------------- the notification area (#365)
 
 DWORD readSetting(const wchar_t* name, DWORD fallback) {
@@ -1849,6 +1934,31 @@ std::string dispatch(int id, const std::string& method, const std::string& arg) 
     if (text.size() > 65536) text = text.substr(text.size() - 65536);
     return json::quote(text);
   }
+  if (method == "lastcrash") {
+    if (!safeUproject(uproject)) return okError("The project file could not be used.");
+    Crash c;
+    json::Value v = json::Value::object();
+    v.set("ok", json::Value::boolean(true));
+    if (!newestCrash(dirOf(uproject), c)) {
+      v.set("crash", json::Value());
+      return answer(v);
+    }
+    std::string xml;
+    readFile(join(c.dir, L"CrashContext.runtime-xml"), xml);
+    json::Value crash = json::Value::object();
+    crash.set("name", json::Value::str(narrow(c.name.c_str())));
+    crash.set("at", json::Value::str(isoTime(c.at)));
+    crash.set("message", json::Value::str(diag::crashMessage(xml)));
+    crash.set("dir", json::Value::str(narrow(c.dir.c_str())));
+    v.set("crash", crash);
+    return answer(v);
+  }
+  if (method == "diagnostics") {
+    if (!job::validKey(key) || !safeUproject(uproject)) return okError("The project file could not be used.");
+    std::string status = str(in, "status");
+    later(id, [key, uproject, status] { return diagnosticsBundle(key, uproject, status); });
+    return {};
+  }
   if (method == "openlog") {
     if (!job::validKey(key)) return "false";
     std::wstring log = join(daemonDir(), widen(key) + L".log");
@@ -1972,7 +2082,7 @@ const wchar_t* kShim = LR"JS((function () {
   });
   var names = ["getstate", "refreshnode", "report", "updateuemcp", "cachedreport", "job", "daemon", "live", "install", "startdaemon", "stopdaemon", "updatebridge",
     "installnode", "openstudio", "launcheditor", "status", "rebuild", "denyconsent", "addproject", "removeproject", "readlog", "openlog", "openfolder", "openurl",
-    "ides", "openide", "projectfiles", "reveal", "getbackground", "setbackground",
+    "ides", "openide", "projectfiles", "reveal", "getbackground", "setbackground", "lastcrash", "diagnostics",
     "getchannel", "setchannel", "appupdate", "newest", "setup", "launch", "close"];
   var app = {};
   names.forEach(function (name) {

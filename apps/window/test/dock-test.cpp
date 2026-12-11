@@ -9,6 +9,7 @@
 
 #include "../src/channel.h"
 #include "../src/connection.h"
+#include "../src/diag.h"
 #include "../src/dock.h"
 #include "../src/ide.h"
 #include "../src/input.h"
@@ -90,6 +91,24 @@ struct ZOrder {
 }  // namespace
 
 int main() {
+  test("a crash report's message is read, decoded and kept to one line (#367)", [] {
+    CHECK(diag::crashMessage("<FGenericCrashContext><RuntimeProperties><ErrorMessage>Assertion failed: Ptr != nullptr &amp;&amp; x &lt; 3\r\n  [File:Foo.cpp]</ErrorMessage></RuntimeProperties></FGenericCrashContext>") ==
+          "Assertion failed: Ptr != nullptr && x < 3 [File:Foo.cpp]");
+    CHECK(diag::crashMessage("<ErrorMessage></ErrorMessage>").empty());
+    CHECK(diag::crashMessage("no message here").empty());
+    CHECK(diag::crashMessage("<ErrorMessage>" + std::string(500, 'x') + "</ErrorMessage>").size() == 403);
+  });
+
+  test("a diagnostics bundle never carries the daemon's token, and is named for the project (#367)", [] {
+    std::string out = diag::withoutToken(R"({"pid":12,"port":41001,"token":"0123abcd","version":"1.4.13"})");
+    CHECK(out.find("0123abcd") == std::string::npos);
+    CHECK(out.find("[REDACTED]") != std::string::npos);
+    CHECK(out.find("41001") != std::string::npos);
+    CHECK(diag::withoutToken("not json") == "{}");
+    CHECK(diag::bundleName(L"Vale", 2026, 12, 11, 1, 2, 3) == L"ue-mcp-diagnostics-Vale-20261211-010203.zip");
+    CHECK(diag::bundleName(L"My Game!", 2026, 1, 2, 3, 4, 5) == L"ue-mcp-diagnostics-My_Game_-20260102-030405.zip");
+  });
+
   test("the tray menu lists the projects with Studio, with whether each daemon runs (#365)", [] {
     const std::string report =
         R"({"version":1,"projects":[)"
