@@ -10,11 +10,12 @@ import {
   type KeyProviderId,
   type VendorId,
   type ModelCatalog,
+  type SessionModel,
   type SignInId,
   type StudioSettings,
   type StudioSignIn,
 } from "@ue-mcp-studio/shared";
-import { findModel as find, lockedVia, runsVia, viaName, VIA_LABEL, type Via } from "@ue-mcp-studio/client-core";
+import { findModel as find, lockedVia, runsVia, sessionSettings, viaName, VIA_LABEL, type Via } from "@ue-mcp-studio/client-core";
 import { api } from "../api";
 import { atMost, useBarTier } from "../chat/barTier";
 import { onRemotePage } from "../connection";
@@ -63,9 +64,12 @@ export function ModelPicker({
   follow,
   merged = false,
   disabled = false,
+  onPick,
 }: {
   settings: StudioSettings;
   onSettings: (s: StudioSettings) => void;
+  /** Where a pick goes instead of the Settings default: a session's own model. */
+  onPick?: (vendor: VendorId, model: string) => Promise<unknown>;
   /** Open above the button, for the composer at the bottom of the panel. */
   up?: boolean;
   follow?: Follow<string>;
@@ -99,7 +103,9 @@ export function ModelPicker({
   const select = (vendor: VendorId, model: string | null) =>
     (follow
       ? follow.onPick(model).then(done)
-      : api.saveSettings({ provider: vendor, model: model! }).then((s) => {
+      : onPick
+        ? onPick(vendor, model!).then(done)
+        : api.saveSettings({ provider: vendor, model: model! }).then((s) => {
           onSettings(s);
           done();
         })).catch((e: Error) => setError(e.message));
@@ -346,10 +352,22 @@ function ClaudeCodeLogin({ onDone }: { onDone: () => void }) {
  * The model and the effort in the composer bar: two controls while there is
  * room, one chip with one menu when the bar narrows (chat/barTier.ts).
  */
-export function ModelAndEffort({ settings, onSettings }: { settings: StudioSettings; onSettings: (s: StudioSettings) => void }) {
+/**
+ * The composer's model and effort. With a session, the model is that
+ * session's own (#553): the picker shows it and a pick sets it for that
+ * session alone; the Settings default is changed in Settings.
+ */
+export function ModelAndEffort({ settings, onSettings, session }: {
+  settings: StudioSettings;
+  onSettings: (s: StudioSettings) => void;
+  session?: { id: string; choice: SessionModel | null | undefined };
+}) {
+  const catalog = useCatalog(settings);
+  const shown = session ? sessionSettings(settings, session.choice, catalog) : settings;
+  const onPick = session ? (provider: VendorId, model: string) => api.setSessionModel(session.id, { provider, model }) : undefined;
   return atMost("merged", useBarTier())
-    ? <ModelPicker settings={settings} onSettings={onSettings} up merged />
-    : <><ModelPicker settings={settings} onSettings={onSettings} up /><EffortPicker settings={settings} onSettings={onSettings} /></>;
+    ? <ModelPicker settings={shown} onSettings={onSettings} onPick={onPick} up merged />
+    : <><ModelPicker settings={shown} onSettings={onSettings} onPick={onPick} up /><EffortPicker settings={shown} onSettings={onSettings} /></>;
 }
 
 /** The effort as a row of choices, in the merged menu. Left and Right move and pick. */

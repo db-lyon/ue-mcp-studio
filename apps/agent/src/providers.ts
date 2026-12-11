@@ -225,6 +225,8 @@ export function providerFor(
   } = {},
   /** Another vendor than the main model's, for a helper on its own model. */
   vendor: VendorId = settings.provider(),
+  /** The model it runs, named when nothing runs it; a session's own model when it has one. */
+  model: string = settings.model(),
 ): ModelProvider {
   if (route === "chatgpt" && context.chatgptToken) return new ResponsesProvider(context.chatgptToken, fetch);
   if (route === "studio" && context.accountToken) {
@@ -233,14 +235,14 @@ export function providerFor(
   if (route === "endpoint") {
     const id = endpointIdOf(vendor);
     const e = id !== null ? context.endpoint?.(id) : null;
-    if (!e) throw new Error(`The endpoint for ${settings.model()} was removed: pick another model.`);
+    if (!e) throw new Error(`The endpoint for ${model} was removed: pick another model.`);
     return new OpenAICompatibleProvider(e.baseUrl, e.key ?? "");
   }
   if (route === "key" && endpointIdOf(vendor) === null) {
     const key = settings.key(vendor as KeyProviderId)!;
     return vendor === "anthropic" ? new AnthropicProvider(key) : new OpenAICompatibleProvider(OPENAI_BASE_URLS[vendor as keyof typeof OPENAI_BASE_URLS], key);
   }
-  throw new Error(notConnected(settings.model(), route, vendor));
+  throw new Error(notConnected(model, route, vendor));
 }
 
 /**

@@ -8,8 +8,8 @@
 import { useBack } from "../back";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, AppState, Pressable, RefreshControl, ScrollView, useWindowDimensions, View } from "react-native";
-import { SLASH_COMMANDS, contextView, parseSlashCommand, type ActionRunRequest, type FlowRunRequest, type SessionDetail, type SessionOps, type SessionSummary, type StudioSettings } from "@ue-mcp-studio/shared";
-import { NO_LIVE, applyLive, chatDialogs, type LiveParts } from "@ue-mcp-studio/client-core";
+import { SLASH_COMMANDS, contextView, parseSlashCommand, type ActionRunRequest, type FlowRunRequest, type SessionDetail, type SessionOps, type SessionSummary, type StudioSettings, type VendorId } from "@ue-mcp-studio/shared";
+import { NO_LIVE, applyLive, chatDialogs, sessionSettings, type LiveParts } from "@ue-mcp-studio/client-core";
 import { CHAT_INTRO, DetailLoader, SESSIONS_SLOW, SESSION_TRY_AGAIN, SESSION_TRY_AGAIN_LABEL, sessionLoadFailed, chatPane, composerPlaceholder, composerQueues, composerTarget, listedSubagents, sessionGone, subagentsLine, subagentsOf, subagentsPress, toMainFromThread, unreachable } from "@ue-mcp-studio/client-core";
 import { useProjectNav } from "../nav";
 import { writeLocation } from "../location";
@@ -266,8 +266,11 @@ export function Chat({ nav, initialSession = null, onSettings, active = true, on
     if (selected) void loadDetail(selected);
   }, [project.live]);
 
-  // Nothing connected runs the selected model yet.
-  const disconnected = settings !== null && settings.route === null;
+  const catalog = useCatalog(settings);
+  // The open session's own model (#553), or the Settings default while it has none.
+  const modelSettings = settings ? sessionSettings(settings, detail?.choice, catalog) : null;
+  // Nothing connected runs the session's model yet; a model of its own is judged once the catalog is read.
+  const disconnected = settings !== null && (modelSettings !== settings ? catalog !== null && modelSettings!.route === null : settings.route === null);
 
   useEffect(() => {
     if (!selected) return;
@@ -440,17 +443,16 @@ export function Chat({ nav, initialSession = null, onSettings, active = true, on
     setSent((n) => n + 1);
     api.compact(id, instructions).then(() => loadDetail(id), (e: Error) => failWith(() => compactNow(instructions))(e));
   };
-  const catalog = useCatalog(settings);
   const nameOf = (id: string): string => {
     for (const p of catalog?.providers ?? []) for (const m of p.models) if (m.id === id) return `${p.name} ${m.name}`;
     return id;
   };
-  const listedWindow = settings ? catalog?.providers.find((p) => p.id === settings.provider)?.models.find((m) => m.id === settings.model)?.contextWindow : undefined;
+  const listedWindow = modelSettings ? catalog?.providers.find((p) => p.id === modelSettings.provider)?.models.find((m) => m.id === modelSettings.model)?.contextWindow : undefined;
   const mainContext = detail?.context?.main;
   // The daemon's, from the whole transcript; worked out here only for a daemon that sends none.
   const compacting = detail?.compacting ?? !!detail?.transcript.some((x) => x.kind === "compaction" && !x.parent && x.state === "running");
-  const runtimeCompacts = settings?.route === "claude";
-  const meterView = settings ? contextView(mainContext, settings.model, listedWindow) : null;
+  const runtimeCompacts = modelSettings?.route === "claude";
+  const meterView = modelSettings ? contextView(mainContext, modelSettings.model, listedWindow) : null;
   // Dismissed per session, until it reaches the next level.
   const [warnDismissed, setWarnDismissed] = useState<string | null>(null);
   const warnKey = detail && meterView ? `${detail.id}:${meterView.level}` : null;
@@ -648,19 +650,19 @@ export function Chat({ nav, initialSession = null, onSettings, active = true, on
             onStop={stopSubagent}
             onTitleLongPress={() => setDiagOpen((v) => !v)}
             trailing={
-              settings ? (
+              modelSettings ? (
                 <ContextMeter
                   place="below"
                   context={mainContext}
                   totals={detail.totals}
-                  model={settings.model}
-                  modelName={nameOf(settings.model)}
+                  model={modelSettings.model}
+                  modelName={nameOf(modelSettings.model)}
                   nameOf={nameOf}
                   listedWindow={listedWindow}
                   busy={busy}
                   compacting={compacting}
                   runtime={runtimeCompacts}
-                  route={settings.route}
+                  route={modelSettings.route}
                   onCompact={() => compactNow()}
                   owner={openThread ? "Main" : undefined}
                 />
@@ -721,9 +723,9 @@ export function Chat({ nav, initialSession = null, onSettings, active = true, on
                         ) : null}
                         {flowAsk && !busy ? <FlowLauncher key={flowAsk} text={flowAsk} run={runFlow} onClose={() => setFlowAsk(null)} /> : null}
                         {actionAsk && !busy ? <ActionLauncher key={actionAsk} text={actionAsk} run={runAction} onClose={() => setActionAsk(null)} /> : null}
-                        {settings && disconnected ? (
+                        {modelSettings && disconnected ? (
                           <View style={{ paddingTop: 12, paddingHorizontal: 16, alignItems: "center" }}>
-                            <ConnectCard settings={settings} onSettings={setSettings} />
+                            <ConnectCard settings={modelSettings} onSettings={setSettings} onPick={(provider, model) => api.setSessionModel(detail.id, { provider, model })} />
                           </View>
                         ) : null}
                         {meterView && meterView.level === "high" && !compacting && warnKey !== warnDismissed ? (
@@ -761,7 +763,7 @@ export function Chat({ nav, initialSession = null, onSettings, active = true, on
                           space={columnH > 0 ? columnH - cardsH : null}
                           height={settings?.composerHeight ?? null}
                           onHeight={(composerHeight) => void api.saveSettings({ composerHeight }).then(setSettings, fail)}
-                          picker={settings ? <ModelAndEffort pill settings={settings} onSettings={setSettings} /> : null}
+                          picker={settings ? <ModelAndEffort pill settings={settings} onSettings={setSettings} session={{ id: detail.id, choice: detail.choice }} /> : null}
                           utilities={utilities}
                         />
                         </View>
@@ -855,7 +857,12 @@ function Empty({ settings, onSettings, onCreate }: { settings: StudioSettings | 
 }
 
 /** Nothing connected runs the selected model: sign in here (a key is the fallback), or pick another model. */
-function ConnectCard({ settings, onSettings }: { settings: StudioSettings; onSettings: (s: StudioSettings) => void }) {
+function ConnectCard({ settings, onSettings, onPick }: {
+  settings: StudioSettings;
+  onSettings: (s: StudioSettings) => void;
+  /** A session's: another model picked here becomes that session's own (#553). */
+  onPick?: (vendor: VendorId, model: string) => Promise<unknown>;
+}) {
   const t = useTheme();
   const { api } = useProjectNav();
   const catalog = useCatalog(settings);
@@ -865,7 +872,7 @@ function ConnectCard({ settings, onSettings }: { settings: StudioSettings; onSet
       {catalog ? <ConnectModel catalog={catalog} vendor={settings.provider} model={settings.model} onConnected={() => void api.settings().then(onSettings)} /> : null}
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, marginTop: 8, width: "100%" }}>
         <T style={[small(t), { color: t.c.dim }]}>Or choose another model:</T>
-        <ModelPicker settings={settings} onSettings={onSettings} />
+        <ModelPicker settings={settings} onSettings={onSettings} onPick={onPick} />
       </View>
     </View>
   );

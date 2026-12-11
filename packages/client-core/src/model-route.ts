@@ -2,7 +2,7 @@
  * How a model runs, in words the model picker, the Models table and the
  * sign-in rows share: the route it would take now, and that route's name.
  */
-import { routesInOrder, type ModelCatalog, type ModelOption, type SignInId, type VendorId } from "@ue-mcp-studio/shared";
+import { routesInOrder, type ModelCatalog, type ModelOption, type SessionModel, type SignInId, type StudioSettings, type VendorId } from "@ue-mcp-studio/shared";
 
 type Vendor = ModelCatalog["providers"][number];
 export type Via = SignInId | "key" | "endpoint";
@@ -29,6 +29,20 @@ export function findModel(catalog: ModelCatalog | null, vendor: VendorId, model:
   const v = catalog?.providers.find((p) => p.id === vendor);
   const m = v?.models.find((x) => x.id === model);
   return v && m ? { vendor: v, model: m } : null;
+}
+
+/** Under Settings > Agents > Main agent, on both clients: what that model is now that each session keeps its own. */
+export const DEFAULT_MODEL_NOTE = "New sessions start on this model. The model picker in the chat changes only the open session's model.";
+
+/**
+ * The settings the composer's model picker shows for a session (#553): its own
+ * model, and how that runs by the catalog (none until the catalog is read), or
+ * the Settings default while it has none.
+ */
+export function sessionSettings(settings: StudioSettings, choice: SessionModel | null | undefined, catalog: ModelCatalog | null): StudioSettings {
+  if (!choice || (choice.provider === settings.provider && choice.model === settings.model)) return settings;
+  const found = findModel(catalog, choice.provider, choice.model);
+  return { ...settings, provider: choice.provider, model: choice.model, route: catalog && found ? runsVia(catalog, found.vendor, found.model) : null };
 }
 
 /** What a model nothing connected can run says beside it on a paired device, where sign-ins and keys cannot be added. */

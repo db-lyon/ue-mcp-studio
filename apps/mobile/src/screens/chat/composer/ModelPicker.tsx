@@ -18,11 +18,12 @@ import {
   type Effort,
   type KeyProviderId,
   type ModelCatalog,
+  type SessionModel,
   type SignInId,
   type StudioSettings,
   type VendorId,
 } from "@ue-mcp-studio/shared";
-import { findModel as find, lockedVia, runsVia, viaName, VIA_LABEL } from "@ue-mcp-studio/client-core";
+import { findModel as find, lockedVia, runsVia, sessionSettings, viaName, VIA_LABEL } from "@ue-mcp-studio/client-core";
 import { useProjectNav } from "../../../nav";
 import { Banner, Sheet, font, labelFont, useSheetInsets, useStyles, useTheme, type Theme } from "../../../ui";
 import { useAnchor, type Anchor } from "../../../ui/anchor";
@@ -88,9 +89,12 @@ export function ModelPicker({
   merged = false,
   pill = false,
   disabled = false,
+  onPick,
 }: {
   settings: StudioSettings;
   onSettings: (s: StudioSettings) => void;
+  /** Where a pick goes instead of the Settings default: a session's own model. */
+  onPick?: (vendor: VendorId, model: string) => Promise<unknown>;
   /** Open above the button, for the composer at the bottom of the panel. */
   up?: boolean;
   follow?: Follow<string>;
@@ -125,7 +129,9 @@ export function ModelPicker({
   const select = (vendor: VendorId, model: string | null) =>
     (follow
       ? follow.onPick(model).then(done)
-      : api.saveSettings({ provider: vendor, model: model! }).then((x) => {
+      : onPick
+        ? onPick(vendor, model!).then(done)
+        : api.saveSettings({ provider: vendor, model: model! }).then((x) => {
           onSettings(x);
           done();
         })).catch((e: Error) => setError(e.message));
@@ -358,11 +364,22 @@ export function ClaudeLoginWhy() {
  * The model and the effort in the composer bar: two controls while there is
  * room, one chip with one menu when the bar narrows (chat/barTier.ts).
  */
-export function ModelAndEffort({ settings, onSettings, pill = false }: { settings: StudioSettings; onSettings: (s: StudioSettings) => void; pill?: boolean }) {
-  if (pill) return <ModelPicker settings={settings} onSettings={onSettings} up merged pill />;
-  return atMost("merged", useBarTier())
-    ? <ModelPicker settings={settings} onSettings={onSettings} up merged />
-    : <><ModelPicker settings={settings} onSettings={onSettings} up /><EffortPicker settings={settings} onSettings={onSettings} /></>;
+export function ModelAndEffort({ settings, onSettings, pill = false, session }: {
+  settings: StudioSettings;
+  onSettings: (s: StudioSettings) => void;
+  pill?: boolean;
+  /** The open session: the picker shows its own model and a pick sets it for that session alone (#553). */
+  session?: { id: string; choice: SessionModel | null | undefined };
+}) {
+  const { api } = useProjectNav();
+  const catalog = useCatalog(settings);
+  const tier = useBarTier();
+  const shown = session ? sessionSettings(settings, session.choice, catalog) : settings;
+  const onPick = session ? (provider: VendorId, model: string) => api.setSessionModel(session.id, { provider, model }) : undefined;
+  if (pill) return <ModelPicker settings={shown} onSettings={onSettings} onPick={onPick} up merged pill />;
+  return atMost("merged", tier)
+    ? <ModelPicker settings={shown} onSettings={onSettings} onPick={onPick} up merged />
+    : <><ModelPicker settings={shown} onSettings={onSettings} onPick={onPick} up /><EffortPicker settings={shown} onSettings={onSettings} /></>;
 }
 
 /** The effort as a row of choices, in the merged menu. */

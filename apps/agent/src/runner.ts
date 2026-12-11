@@ -270,20 +270,31 @@ const RESTART_CAUSE_TTL_MS = 10 * 60_000;
 export interface RunnerOptions {
   host: AgentHost;
   store: SessionStore;
-  provider: () => ModelProvider;
-  model: () => string;
+  /**
+   * The model, its provider and its route are each session's own (#553): every
+   * one of these takes the session it is asked for, and answers from that
+   * session's model, or from the Settings default while it has none.
+   */
+  provider: (s: StoredSession) => ModelProvider;
+  model: (s: StoredSession) => string;
   /** How long the model reasons; high when not given. */
   effort?: () => Effort;
   /** Subagents and project instructions; the defaults when not given. */
   usage?: () => UsageSettings;
-  /** The model subagents run on; the main model when not given. */
-  subagentModel?: () => string;
+  /** The model a session's subagents run on; the session's model when not given. */
+  subagentModel?: (s: StoredSession) => string;
   /**
    * The model is reached through the Claude sign-in's runtime (subscription.ts)
    * rather than a provider's API: each conversation step, the main agent's
    * reply or one subagent, runs there. Orchestration is Studio's either way.
    */
-  subscription?: () => boolean;
+  subscription?: (s: StoredSession) => boolean;
+  /**
+   * Called as a session's turn starts: the session takes the Settings default
+   * as its own model when it has none yet, so a later change to the default
+   * leaves it on the model it began with.
+   */
+  pinModel?: (s: StoredSession) => void;
   /**
    * While the sign-ins are still being read after the daemon starts: a promise
    * that settles once they are (or a time limit passes); null once they are.
@@ -292,7 +303,7 @@ export interface RunnerOptions {
    */
   ready?: () => Promise<void> | null;
   /** How the model is reached for this turn: a sign-in or a key, by name. */
-  route?: () => string | null;
+  route?: (s: StoredSession) => string | null;
   /** Ask the user before a command runs or a file changes; on when not given. Approvals, when given, decide instead. */
   askBeforeChanges?: () => boolean;
   /** What each kind of action does first: ask or go ahead. */
@@ -302,7 +313,7 @@ export interface RunnerOptions {
   /** How ue-mcp's tools are put to the agent this turn: Micro unless given. */
   surfaces?: { current(): EditorSurface };
   /** The main agent's vendor's own files: instructions, subagents and skills. Null while "Read the project's own files" is off. */
-  native?: () => NativeRun | null;
+  native?: (s: StoredSession) => NativeRun | null;
   /** Tracks each turn's editor calls, for the window's busy state. */
   busy?: BusyTracker;
   /** Puts the editor dialogs a session's calls meet in the chat. */
@@ -342,13 +353,13 @@ export interface RunnerOptions {
    * it, or with the current route's setting off, a session runs as before.
    */
   durable?: {
-    /** The current route's key when its setting selects the durable runtime; null when it is off. */
-    route(): string | null;
+    /** The session's route's key when its setting selects the durable runtime; null when it is off. */
+    route(s: StoredSession): string | null;
     /**
-     * How a conversation reaches `model`: on the current route, or on `on`,
-     * the route and vendor a helper's own model runs on.
+     * How a conversation of the session reaches `model`: on the session's
+     * route, or on `on`, the route and vendor a helper's own model runs on.
      */
-    routeSpec(model: string, on?: { route: string; vendor: string }): RouteSpec;
+    routeSpec(model: string, on: { route: string; vendor: string } | undefined, s: StoredSession): RouteSpec;
     /** A fresh credential for a route, by its key. */
     credential(route: string): Promise<string | null>;
     harness: Omit<HarnessClientOptions, "onMessage" | "onConnection" | "log">;
@@ -610,7 +621,7 @@ export class AgentRunner {
         out.push(text);
       },
       replyToUser: (s, id, input) => this.replyToUser(s, id, input),
-      skill: (name) => skillResult(this.native()?.skills ?? [], name),
+      skill: (s, name) => skillResult(this.native(s)?.skills ?? [], name),
       spent: (s, agent, u, model, tokens = true) => {
         if (tokens) {
           this.count(s, usageTokens(u), agent);
@@ -643,7 +654,7 @@ export class AgentRunner {
         },
       } : {}),
       deliver: (s, id, n, to) => this.deliver(s, id, n, to),
-      mainSpec: () => this.durableMainSpec(),
+      mainSpec: (s) => this.durableMainSpec(s),
       credential: (route) => o.durable!.credential(route),
     }, o.durable.harness) : null;
     o.host.setBusy(() => this.runs.size > 0 || o.store.all().some((s) => s.status === "running" || s.status === "waiting"));
@@ -757,12 +768,13 @@ export class AgentRunner {
   /** Conditional instruction files each conversation has been given, by session id or helper call id. */
   private readonly instructionsSent = new Map<string, Set<string>>();
 
-  private composed(): Composed {
-    return this.native()?.composed ?? NOTHING;
+  private composed(s: StoredSession): Composed {
+    return this.native(s)?.composed ?? NOTHING;
   }
 
-  private native(): NativeRun | null {
-    return this.o.native?.() ?? null;
+  /** The project's own files as the session's model's vendor reads them. */
+  private native(s: StoredSession): NativeRun | null {
+    return this.o.native?.(s) ?? null;
   }
 
   /** The main agent's tools: the work tools, the agent tool unless workers are off, and the skill tool when there are skills. */
@@ -875,10 +887,10 @@ export class AgentRunner {
     return { text: r.text, isError: r.isError, outcome: r.isError ? "error" : "done", touched: [], saved: [] };
   }
 
-  private mainTools(surface = this.surface()) {
-    const n = this.native();
+  private mainTools(s: StoredSession, surface = this.surface()) {
+    const n = this.native(s);
     const tools = this.workTools(surface);
-    const agent = this.agentDefinition();
+    const agent = this.agentDefinition(s);
     if (agent) tools.push(agent, ...(SUBAGENT_TOOLS as Anthropic.Beta.BetaToolUnion[]));
     tools.push(...(USER_TOOLS as Anthropic.Beta.BetaToolUnion[]));
     if (n?.skills.length) tools.push(SKILL_TOOL);
@@ -890,27 +902,27 @@ export class AgentRunner {
    * project's helpers listed; null while subagents are off, when neither
    * Studio's worker nor the project's helpers run.
    */
-  private agentDefinition(): Anthropic.Beta.BetaToolUnion | null {
+  private agentDefinition(s: StoredSession): Anthropic.Beta.BetaToolUnion | null {
     if (this.usage().subagents === "off") return null;
-    return agentTool(AGENT_TOOL, (this.native()?.helpers ?? []).map((h) => ({ name: h.name, description: h.description })));
+    return agentTool(AGENT_TOOL, (this.native(s)?.helpers ?? []).map((h) => ({ name: h.name, description: h.description })));
   }
 
   /** What Studio adds to the SDK's prompt from the project's files: nothing when the SDK reads them itself. */
-  private sdkComposed(): Composed {
-    const n = this.native();
-    return n?.sdkLoads ? NOTHING : this.composed();
+  private sdkComposed(s: StoredSession): Composed {
+    const n = this.native(s);
+    return n?.sdkLoads ? NOTHING : this.composed(s);
   }
 
   /** The SDK options that load the project's own Claude Code instructions and skills; none while they are off. */
-  private sdkNative(): { native?: { settingSources: Array<"user" | "project" | "local">; skills: boolean } } {
-    const n = this.native();
+  private sdkNative(s: StoredSession): { native?: { settingSources: Array<"user" | "project" | "local">; skills: boolean } } {
+    const n = this.native(s);
     if (!n?.sdkLoads) return {};
     return { native: { settingSources: ["user", "project", "local"], skills: n.skills.length > 0 } };
   }
 
   /** The skills line of a prompt, when the project has skills. */
-  private skillLines(): string | null {
-    const n = this.native();
+  private skillLines(s: StoredSession): string | null {
+    const n = this.native(s);
     return n ? skillsSection(n.skills) : null;
   }
 
@@ -919,9 +931,9 @@ export class AgentRunner {
    * a subfolder's AGENTS.md once the agent works there, a rule whose globs
    * match a file it read or changed. Each once per conversation.
    */
-  private withInstructions(conversation: string, name: string, input: Record<string, unknown>, exec: ToolExecution, sdk = false): ToolExecution {
+  private withInstructions(s: StoredSession, conversation: string, name: string, input: Record<string, unknown>, exec: ToolExecution, sdk = false): ToolExecution {
     // On the Claude sign-in the SDK loads a subfolder's files itself when the agent works there.
-    const c = sdk ? this.sdkComposed() : this.composed();
+    const c = sdk ? this.sdkComposed(s) : this.composed(s);
     if (c.conditional.length === 0) return exec;
     let sent = this.instructionsSent.get(conversation);
     if (!sent) this.instructionsSent.set(conversation, (sent = new Set()));
@@ -939,8 +951,8 @@ export class AgentRunner {
     return withReviewNote(!!s.reviewing, name, input, exec, this.o.effects ?? NO_EFFECTS);
   }
 
-  private subagentModel(): string {
-    return this.o.subagentModel?.() ?? this.o.model();
+  private subagentModel(s: StoredSession): string {
+    return this.o.subagentModel?.(s) ?? this.o.model(s);
   }
 
   private subagentEffort(): Effort {
@@ -998,9 +1010,9 @@ export class AgentRunner {
 
   /** The main agent's conversation, with what its requests send besides the messages. */
   private mainConversation(s: StoredSession, surf = this.surface()) {
-    const model = this.o.model();
-    const sys: Array<{ type: "text"; text: string }> = [{ type: "text", text: [withSurface(system(this.o.host.projectDir, this.usage(), this.composed()), surf), this.skillLines()].filter(Boolean).join("\n") }];
-    const tools = this.mainTools(surf);
+    const model = this.o.model(s);
+    const sys: Array<{ type: "text"; text: string }> = [{ type: "text", text: [withSurface(system(this.o.host.projectDir, this.usage(), this.composed(s)), surf), this.skillLines(s)].filter(Boolean).join("\n") }];
+    const tools = this.mainTools(s, surf);
     const effort = this.o.effort?.();
     const conv: Conversation & { system: typeof sys; tools: typeof tools; effort: typeof effort } = {
       agent: null,
@@ -1011,7 +1023,7 @@ export class AgentRunner {
       tools,
       effort,
       summarize: async (messages, signal) => {
-        const t = await this.o.provider().run({ sessionId: s.id, model, effort, system: sys, tools, messages }, () => {}, signal);
+        const t = await this.o.provider(s).run({ sessionId: s.id, model, effort, system: sys, tools, messages }, () => {}, signal);
         return { text: textOf(t.content), usage: t.usage };
       },
     };
@@ -1147,7 +1159,7 @@ export class AgentRunner {
     if (this.busy(s)) throw new Error("a turn is in progress; compact when it ends");
     if (!hasConversation(s)) throw new Error("there is nothing to compact yet");
     // On the durable runtime the harness compacts the conversation, as it does on its own near the window.
-    if (this.durable?.owns(s) && this.o.durable?.route()) {
+    if (this.durable?.owns(s) && this.o.durable?.route(s)) {
       try {
         return await this.durable.compact(s, instructions.trim());
       } catch (e) {
@@ -1165,7 +1177,7 @@ export class AgentRunner {
         this.addEntry(s, { kind: "note", text: `The durable runtime could not compact this conversation (${why}), so Studio summarises it instead.`, at: now() });
       }
     }
-    const onClaude = !!this.o.subscription?.();
+    const onClaude = !!this.o.subscription?.(s);
     const asked = instructions.trim();
     s.error = null;
     // On the Claude sign-in with its session up to date, its runtime compacts it, as Claude Code's /compact does.
@@ -1195,7 +1207,7 @@ export class AgentRunner {
 
   /** The conversation on the Claude sign-in when its runtime has no session to compact: summarised by one answer on the sign-in. */
   private claudeConversation(s: StoredSession): Conversation {
-    const model = this.o.model();
+    const model = this.o.model(s);
     return {
       agent: null,
       messages: s.messages,
@@ -1294,7 +1306,7 @@ export class AgentRunner {
     for (const [id, c] of [...this.active]) {
       const s = this.o.store.get(id);
       if (s && this.durable?.owns(s)) continue;
-      if (this.o.subscription?.()) this.interrupt(id, cause, kept);
+      if (s && this.o.subscription?.(s)) this.interrupt(id, cause, kept);
       else c.abort(cause);
     }
   }
@@ -1381,7 +1393,7 @@ export class AgentRunner {
         this.o.store.save(s);
       }
       if (s.status !== "running" && s.status !== "waiting") continue;
-      if (this.o.subscription?.()) {
+      if (this.o.subscription?.(s)) {
         // The runtime cannot pick up a reply a restart cut off: end it, saying what was cut off and by what.
         this.endTurn(s, { by: "studio", why }, asked, kept);
         continue;
@@ -1500,17 +1512,17 @@ export class AgentRunner {
   }
 
   /** A model's route on the durable runtime, with the window the context meter shows, so the harness compacts where the meter says. */
-  private durableRoute(model: string, on?: { route: string; vendor: string }): RouteSpec {
-    return { ...this.o.durable!.routeSpec(model, on), contextWindow: this.windowFor(model) };
+  private durableRoute(s: StoredSession, model: string, on?: { route: string; vendor: string }): RouteSpec {
+    return { ...this.o.durable!.routeSpec(model, on, s), contextWindow: this.windowFor(model) };
   }
 
   /** The main agent's conversation as the durable runtime runs it: the same prompt, tools and effort as every route's. */
-  private durableMainSpec(): AgentSpec {
+  private durableMainSpec(s: StoredSession): AgentSpec {
     const surf = this.surface();
-    const text = [withSurface(system(this.o.host.projectDir, this.usage(), this.composed()), surf), this.skillLines()].filter(Boolean).join("\n");
-    const route = this.durableRoute(this.o.model());
+    const text = [withSurface(system(this.o.host.projectDir, this.usage(), this.composed(s)), surf), this.skillLines(s)].filter(Boolean).join("\n");
+    const route = this.durableRoute(s, this.o.model(s));
     // Code mode (#463 L4): one script making many of these calls, with only its output in context.
-    return { route, system: text, ...withSearch(route, this.mainTools(surf), true), effort: this.o.effort?.() ?? "high", codemode: true };
+    return { route, system: text, ...withSearch(route, this.mainTools(s, surf), true), effort: this.o.effort?.() ?? "high", codemode: true };
   }
 
   /**
@@ -1521,7 +1533,7 @@ export class AgentRunner {
   private async durableAgentStart(s: StoredSession, id: string, input: Record<string, unknown>, signal: AbortSignal, say: (text: string) => Promise<boolean>, stop: () => void): Promise<AgentStart> {
     const prompt = input.prompt;
     if (typeof prompt !== "string" || !prompt.trim()) return { ok: false, text: "Invalid input: agent needs prompt" };
-    const n = this.native();
+    const n = this.native(s);
     let helper: NativeHelper | null = null;
     if (typeof input.helper === "string") {
       helper = n?.helpers.find((h) => h.name === input.helper) ?? null;
@@ -1557,7 +1569,7 @@ export class AgentRunner {
     return {
       ok: true,
       description: describeCall(input),
-      spec: this.durableSubagentSpec(helper, false),
+      spec: this.durableSubagentSpec(s, helper, false),
       prompt: [{ type: "text", text: prompt }, ...(told.length ? [{ type: "text" as const, text: toSubagent(told) }] : [])],
       ...(resume ? { resume } : {}),
     };
@@ -1599,25 +1611,25 @@ export class AgentRunner {
    * same harness; when nothing here runs it, on the subagent model.
    * `assigned`: one the user started from a card, whose runs are the user's.
    */
-  private durableSubagentSpec(helper: NativeHelper | null, assigned: boolean): AgentSpec {
-    const n = this.native();
+  private durableSubagentSpec(s: StoredSession, helper: NativeHelper | null, assigned: boolean): AgentSpec {
+    const n = this.native(s);
     const surf = this.surface();
     const projected = new Set(surf.projected.map((p) => p.name));
     const allows = (name: string) => helper!.allowed!.has(name as never) || (projected.has(name) && helper!.allowed!.has("ue_mcp" as never));
     const tools = helper?.allowed ? this.workTools(surf).filter((t) => allows((t as { name: string }).name)) : this.workTools(surf);
     if (n?.skills.length) tools.push(SKILL_TOOL);
     tools.push(REPLY_TOOL as Anthropic.Beta.BetaToolUnion);
-    const base = withSurface(subagentSystem(this.o.host.projectDir, this.composed()), surf);
-    const systemText = [base, helper ? `You are the project's ${helper.name} helper. Its own instructions follow.\n\n${helper.prompt}` : null, this.skillLines()].filter(Boolean).join("\n\n");
+    const base = withSurface(subagentSystem(this.o.host.projectDir, this.composed(s)), surf);
+    const systemText = [base, helper ? `You are the project's ${helper.name} helper. Its own instructions follow.\n\n${helper.prompt}` : null, this.skillLines(s)].filter(Boolean).join("\n\n");
     let route: RouteSpec | null = null;
     if (helper?.run) {
       try {
-        route = this.durableRoute(helper.run.model, { route: helper.run.route, vendor: helper.run.vendor });
+        route = this.durableRoute(s, helper.run.model, { route: helper.run.route, vendor: helper.run.vendor });
       } catch (e) {
         this.o.host.log.warn(`helper ${helper.name}: ${e instanceof Error ? e.message : String(e)} It runs on the subagent model.`);
       }
     }
-    const reach = route ?? this.durableRoute(this.subagentModel());
+    const reach = route ?? this.durableRoute(s, this.subagentModel(s));
     return {
       route: reach,
       system: systemText,
@@ -1756,13 +1768,15 @@ export class AgentRunner {
     // Just after the daemon started, as when a subagent's report wakes the main agent: the route is known once the sign-ins are read.
     const wait = this.o.ready?.();
     if (wait) await wait.catch(() => {});
-    const onClaude = !!this.o.subscription?.();
+    // The session keeps the model it starts on: the Settings default becomes its own unless it has one (#553).
+    this.o.pinModel?.(s);
+    const onClaude = !!this.o.subscription?.(s);
     const rewound = !!s.rewound;
     s.rewound = false;
-    s.model = this.o.model();
-    s.route = this.o.route?.() ?? null;
+    s.model = this.o.model(s);
+    s.route = this.o.route?.(s) ?? null;
     // The route's setting selects the durable runtime: the reply runs in the harness, whatever the route.
-    if (this.durable && this.o.durable?.route() && this.durable.available()) {
+    if (this.durable && this.o.durable?.route(s) && this.durable.available()) {
       const failed = await this.durable.reply(s, content);
       if (failed === null) return;
       // The harness did not take the reply (down, restarting, refused): not a dead end. The conversation is rebuilt from the
@@ -2013,16 +2027,16 @@ ${result}`);
     try {
       const usage = this.usage();
       const surface = this.surface();
-      const agent = this.agentDefinition() as Anthropic.Beta.BetaTool | null;
+      const agent = this.agentDefinition(s) as Anthropic.Beta.BetaTool | null;
       const spec: TurnSpec = {
         projectDir: this.o.host.projectDir,
-        model: this.o.model(),
+        model: this.o.model(s),
         effort: this.o.effort?.() ?? "high",
         // The SDK reads the project's own files itself: Studio adds none of their text.
-        system: withSurface(system(this.o.host.projectDir, usage, this.sdkComposed()), surface),
+        system: withSurface(system(this.o.host.projectDir, usage, this.sdkComposed(s)), surface),
         ...(agent ? { agentTool: { description: agent.description ?? "", inputSchema: agent.input_schema as Record<string, unknown> } } : {}),
         userTools: true,
-        ...this.sdkNative(),
+        ...this.sdkNative(s),
         ...sdkEditor(surface),
         prompt,
         resume: s.sdkSession ?? null,
@@ -2135,7 +2149,7 @@ ${result}`);
         this.spend(s, growth, model, first);
         this.measure(s, null, u, model, { sdk: true });
       },
-      onCompaction: (e) => this.runtimeCompacted(s, this.o.model(), e),
+      onCompaction: (e) => this.runtimeCompacted(s, this.o.model(s), e),
       onContextWindow: ({ window, compactAt }) => {
         const main = s.context?.main;
         if (!main) return;
@@ -2205,7 +2219,7 @@ ${result}`);
           this.spend(s, growth, model, first);
           this.measure(s, parent, u, model, { sdk: true });
         },
-        onCompaction: (e) => this.runtimeCompacted(s, this.o.model(), e),
+        onCompaction: (e) => this.runtimeCompacted(s, this.o.model(s), e),
         onContextWindow: ({ window, compactAt }) => {
           const main = s.context?.main;
           if (!main) return;
@@ -2350,7 +2364,7 @@ ${result}`);
     if (name === "editor_restart" && !exec.isError) exec = await this.editorBack(s, exec, controller.signal);
     if (controller.signal.aborted) return exec;
     this.markSaved(s, exec.saved);
-    if (!exec.isError) exec = this.withReviewNote(s, name, input, this.withInstructions(owner ?? s.id, name, input, exec, true));
+    if (!exec.isError) exec = this.withReviewNote(s, name, input, this.withInstructions(s, owner ?? s.id, name, input, exec, true));
     const p: PendingTool = { id: toolId, name, input, state: "done", result: exec.text, isError: exec.isError, ...(exec.images ? { images: exec.images } : {}) };
     this.recordOutcome(s, p, exec.outcome);
     // A subagent the user assigned runs beside the session's turns, not as one.
@@ -2390,7 +2404,7 @@ ${result}`);
     this.localLive.delete(toolId);
     let exec: ToolExecution = { text: r.text, isError: r.isError, outcome: r.outcome, touched: [], saved: [], ...(r.changed ? { changed: true } : {}), ...(r.images?.length ? { images: r.images } : {}) };
     this.mergeExec(s, exec, exec.outcome !== "unknown");
-    if (!exec.isError) exec = this.withReviewNote(s, name, input, this.withInstructions(parent ?? s.id, name, input, exec, true));
+    if (!exec.isError) exec = this.withReviewNote(s, name, input, this.withInstructions(s, parent ?? s.id, name, input, exec, true));
     this.recordOutcome(s, { id: toolId, name, input, state: "done", result: exec.text, isError: exec.isError, ...(exec.images ? { images: exec.images } : {}) }, exec.outcome);
     return exec;
   }
@@ -2961,8 +2975,10 @@ ${result}`);
     const s = this.require(sessionId);
     const callId = `studio_${crypto.randomUUID().replace(/-/g, "")}`;
     const input = { description, prompt, ...(resume ? { resume } : {}) };
+    // Work the user starts in a session holds it to the model it starts on, as a turn does.
+    this.o.pinModel?.(s);
     // A resumed subagent's conversation is in the harness: with none to run it, it says so instead of starting afresh.
-    if (resume && !(this.durable && this.o.durable?.route() && this.durable.available())) {
+    if (resume && !(this.durable && this.o.durable?.route(s) && this.durable.available())) {
       this.addEntry(s, { kind: "tool", call: { id: callId, name: "agent", input, outcome: "pending", startedAt: now() } });
       const run = this.newRun(s, callId, input, true);
       const done = run.call.then((r) => this.assignedEnded(s, callId, input, r));
@@ -2977,12 +2993,12 @@ ${result}`);
       this.settleRun(s, run);
     };
     // The route's setting selects the durable runtime: the subagent runs in the harness, as an agent call's does.
-    if (this.durable && this.o.durable?.route() && this.durable.available()) {
+    if (this.durable && this.o.durable?.route(s) && this.durable.available()) {
       run.say = this.durable.sayTo(s, callId);
       this.subagents.set(callId, () => this.durable!.stopChild(s, callId));
       let spec: AgentSpec;
       try {
-        spec = this.durableSubagentSpec(null, true);
+        spec = this.durableSubagentSpec(s, null, true);
       } catch (e) {
         this.durableAgentEnded(s, callId, { text: `The subagent could not start: ${e instanceof Error ? e.message : String(e)}`, isError: true, stopped: false }, true);
         return { callId, done };
@@ -3149,7 +3165,7 @@ ${result}`);
     })();
     this.settleRun(s, run);
     // A helper whose file says it runs in the background answers its call at once, on every route.
-    const helper = typeof input.helper === "string" ? this.native()?.helpers.find((h) => h.name === input.helper) : undefined;
+    const helper = typeof input.helper === "string" ? this.native(s)?.helpers.find((h) => h.name === input.helper) : undefined;
     if (helper?.background) this.oneToBackground(s, run, `The ${helper.name} helper runs in the background, as its file says. Its report comes to you in a later message when it ends.`);
     this.refreshFree(s);
     return run.call;
@@ -3683,7 +3699,7 @@ ${result}`);
       if (this.active.get(id) === controller) this.active.delete(id);
       return;
     }
-    if (this.o.subscription?.()) {
+    if (this.o.subscription?.(s)) {
       // The runtime cannot pick up a reply a restart cut off; its session continues from the next message.
       this.active.delete(id);
       s.error = "The turn was interrupted. Send the next message to continue.";
@@ -3715,7 +3731,7 @@ ${result}`);
         if (controller.signal.aborted) return;
         let turn: ModelTurn;
         try {
-          turn = await this.o.provider().run(
+          turn = await this.o.provider(s).run(
             { sessionId: s.id, model: conv.model, effort: conv.effort, system: conv.system, tools: conv.tools, messages: s.messages },
             (text) => this.o.host.events.publish("turn.delta", { sessionId: s.id, text }),
             controller.signal,
@@ -3874,7 +3890,7 @@ ${result}`);
       }
 
       if (p.name === "skill") {
-        const r = skillResult(this.native()?.skills ?? [], p.input.name);
+        const r = skillResult(this.native(s)?.skills ?? [], p.input.name);
         p.state = "done";
         p.result = r.text;
         p.isError = r.isError;
@@ -3897,7 +3913,7 @@ ${result}`);
         return this.pause(s);
       }
       p.state = "done";
-      const shown = exec.isError ? exec : this.withReviewNote(s, p.name, p.input, this.withInstructions(s.id, p.name, p.input, exec));
+      const shown = exec.isError ? exec : this.withReviewNote(s, p.name, p.input, this.withInstructions(s, s.id, p.name, p.input, exec));
       p.result = shown.text;
       if (shown.modelText !== undefined) p.modelResult = shown.modelText;
       p.isError = exec.isError;
@@ -3929,7 +3945,7 @@ ${result}`);
   private async runSubagent(s: StoredSession, call: PendingTool, follow: AbortSignal | null, run: AgentRun, attach?: { record: TurnHostRecord; from: number } | { messages: MessageParam[] }): Promise<AgentResult & { detached?: true }> {
     const prompt = call.input.prompt;
     if (typeof prompt !== "string" || !prompt.trim()) return { text: "Invalid input: agent needs prompt", isError: true };
-    const n = this.native();
+    const n = this.native(s);
     let helper: NativeHelper | null = null;
     if (typeof call.input.helper === "string") {
       helper = n?.helpers.find((h) => h.name === call.input.helper) ?? null;
@@ -3958,7 +3974,7 @@ ${result}`);
     const resume = attach && "messages" in attach ? attach.messages : undefined;
     const host = attach && "record" in attach ? attach : undefined;
     // One taken over in its turn host is a Claude sign-in session whatever the route reads as now (the sign-ins may not be read yet).
-    const onClaude = !!host || (!resume && (helper?.run ? helper.run.route === "claude" : !!this.o.subscription?.()));
+    const onClaude = !!host || (!resume && (helper?.run ? helper.run.route === "claude" : !!this.o.subscription?.(s)));
     try {
       return onClaude
         ? await this.claudeSubagent(s, call, prompt, helper, own, run, stopped, host)
@@ -3976,7 +3992,7 @@ ${result}`);
     const surface = this.surface();
     const projectDir = this.o.host.projectDir;
     // Its runs are the user's when the user assigned it: the brief says to start one.
-    const base = withSurface(subagentSystem(projectDir, this.sdkComposed()), surface);
+    const base = withSurface(subagentSystem(projectDir, this.sdkComposed(s)), surface);
     // What the user wrote to it before its session started goes with its task, read with it.
     const told = this.inbox.drain(call.id);
     if (!attach) this.deliver(s, call.id, told.length, "read");
@@ -3984,12 +4000,12 @@ ${result}`);
     run.replies = !attach || attach.record.protocol >= REPLY_PROTOCOL;
     const spec: TurnSpec = {
       projectDir,
-      model: helper?.run?.model ?? this.subagentModel(),
+      model: helper?.run?.model ?? this.subagentModel(s),
       effort: (helper?.effort as Effort | null) ?? this.subagentEffort(),
       system: [base, helper ? `You are the project's ${helper.name} helper. Its own instructions follow.\n\n${helper.prompt}` : null].filter(Boolean).join("\n\n"),
       ...(helper?.allowed ? { allowed: [...helper.allowed] } : {}),
       ...(helper?.maxTurns ? { maxTurns: helper.maxTurns } : {}),
-      ...this.sdkNative(),
+      ...this.sdkNative(s),
       ...sdkEditor(surface),
       prompt: [{ type: "text", text: prompt }, ...(told.length ? [{ type: "text", text: toSubagent(told) }] : [])],
       resume: null,
@@ -4064,7 +4080,7 @@ ${result}`);
   /** A subagent on Studio's own loop: model call, tool calls, model call, over the route's provider (or its helper's). */
   private async loopSubagent(s: StoredSession, call: PendingTool, prompt: string, helper: NativeHelper | null, signal: AbortSignal, run: AgentRun, stopped: () => AgentResult, resume?: MessageParam[]): Promise<AgentResult> {
     const detached = run.assigned;
-    const n = this.native();
+    const n = this.native(s);
     const surf = this.surface();
     const projected = new Set(surf.projected.map((p) => p.name));
     // A helper whose file allows ue_mcp gets every projected editor tool in its place.
@@ -4075,10 +4091,10 @@ ${result}`);
     tools.push(REPLY_TOOL);
     run.replies = true;
     const steps = helper?.maxTurns ?? NO_TURN_LIMIT;
-    const base = withSurface(subagentSystem(this.o.host.projectDir, this.composed()), surf);
-    const systemText = [base, helper ? `You are the project's ${helper.name} helper. Its own instructions follow.\n\n${helper.prompt}` : null, this.skillLines()].filter(Boolean).join("\n\n");
-    const provider = helper?.run ? helper.run.provider : this.o.provider;
-    const model = helper?.run?.model ?? this.subagentModel();
+    const base = withSurface(subagentSystem(this.o.host.projectDir, this.composed(s)), surf);
+    const systemText = [base, helper ? `You are the project's ${helper.name} helper. Its own instructions follow.\n\n${helper.prompt}` : null, this.skillLines(s)].filter(Boolean).join("\n\n");
+    const provider = helper?.run ? helper.run.provider : () => this.o.provider(s);
+    const model = helper?.run?.model ?? this.subagentModel(s);
     const effort = (helper?.effort as Effort | null) ?? this.subagentEffort();
     const parent = call.id;
     // Its conversation is saved after each step, so a daemon restart resumes it where it was (recoverAgents).
@@ -4202,7 +4218,7 @@ ${result}`);
           if (!exec || signal.aborted) return stopped();
           this.mergeExec(s, exec, exec.outcome !== "unknown");
           this.markSaved(s, exec.saved);
-          const shown = exec.isError ? exec : this.withReviewNote(s, u.name, input, this.withInstructions(parent, u.name, input, exec));
+          const shown = exec.isError ? exec : this.withReviewNote(s, u.name, input, this.withInstructions(s, parent, u.name, input, exec));
           this.recordOutcome(s, { id: u.id, name: u.name, input, state: "done", result: shown.text, isError: exec.isError, ...(exec.images ? { images: exec.images } : {}) }, exec.outcome);
           results.push({ type: "tool_result", tool_use_id: u.id, content: toolResultContent(forModel(shown), exec.images), is_error: exec.isError || undefined });
         }

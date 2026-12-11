@@ -436,6 +436,12 @@ export interface QueuedMessage {
   about?: string;
 }
 
+/** A session's own model: its vendor (or custom endpoint) and model id. PUT /sessions/:id/model takes one, or null. */
+export interface SessionModel {
+  provider: VendorId;
+  model: string;
+}
+
 /** PUT /v1/ext/studio/sessions/:id: rename, archive or restore. */
 export interface SessionUpdate {
   title?: string;
@@ -482,6 +488,12 @@ export interface SessionDetail extends SessionSummary {
   turn?: TurnFacts;
   /** This session's review switch; absent or null follows Settings > Approvals & review. */
   review?: boolean | null;
+  /**
+   * The session's own model (#553), set by the composer's picker or taken from
+   * the Settings default as its first turn starts. Absent or null: it has none
+   * yet and runs on the default. Absent from a daemon older than this field.
+   */
+  choice?: SessionModel | null;
   /** The session's checkpoints, oldest first: each reviewed turn, restore and playtest loop attempt. */
   timeline?: TimelineMark[];
   /** Input and output tokens each agent spent this session: "main", or a subagent's agent call id. */
