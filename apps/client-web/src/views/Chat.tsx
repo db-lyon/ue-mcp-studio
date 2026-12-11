@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ACCOUNT_NAME, ACCOUNT_SIGN_IN_GITHUB, REMOTE_SIGN_IN, REMOTE_COMMAND, REMOTE_COMMAND_REPLY, REMOTE_ON_COMPUTER, SLASH_COMMANDS, REMOTE_PLAN_OFFERED, contextView, isLocalCommand, parseSlashCommand, remoteCommand, remoteShown, type ActionRunRequest, type FlowRunRequest, type SessionDetail, type SessionOps, type SessionSummary, type StudioSettings } from "@ue-mcp-studio/shared";
+import { ACCOUNT_NAME, ACCOUNT_SIGN_IN_GITHUB, REMOTE_SIGN_IN, REMOTE_COMMAND, REMOTE_COMMAND_REPLY, REMOTE_ON_COMPUTER, SLASH_COMMANDS, REMOTE_PLAN_OFFERED, contextView, isLocalCommand, parseSlashCommand, remoteCommand, remoteShown, type ActionRunRequest, type FlowRunRequest, type SessionDetail, type SessionOps, type SessionSummary, type StudioSettings, type VendorId } from "@ue-mcp-studio/shared";
 import { api } from "../api";
 import { useRemoteAvailable } from "./settings/remote-available";
 import { REMOTE_NOW_ON, UpgradeAction } from "./Upgrade";
@@ -7,7 +7,7 @@ import { RemoteChatCard } from "./remote/RemoteChatCard";
 import type { SettingsSection } from "./settings/sections";
 import { ConnectModel, ModelAndEffort, ModelPicker, SignInForm, useCatalog } from "./ModelPicker";
 import type { DaemonState } from "../state";
-import { CHAT_INTRO, SESSIONS_SLOW, SESSION_TRY_AGAIN, SESSION_TRY_AGAIN_LABEL, sessionLoadFailed, SUBAGENTS_SHOWN_KEY, listedSubagents, subagentsLine, subagentsOf, subagentsPress, subagentsShownFrom, subagentsShownValue } from "@ue-mcp-studio/client-core";
+import { CHAT_INTRO, SESSIONS_SLOW, SESSION_TRY_AGAIN, SESSION_TRY_AGAIN_LABEL, sessionLoadFailed, sessionSettings, SUBAGENTS_SHOWN_KEY, listedSubagents, subagentsLine, subagentsOf, subagentsPress, subagentsShownFrom, subagentsShownValue } from "@ue-mcp-studio/client-core";
 import { useAgentThread } from "../chat/agent-thread";
 import { useDismissed, useSeen } from "../chat/hooks";
 import { EditMessageContext, MainTranscript, SubagentThread, type EditMode } from "../chat/Transcript";
@@ -217,8 +217,11 @@ export function ChatView({ daemon, nav, active = true, onSettings }: {
     setSelected(id);
   });
 
-  // Nothing connected runs the selected model yet.
-  const disconnected = settings !== null && settings.route === null;
+  const catalog = useCatalog(settings);
+  // The open session's own model (#553), or the Settings default while it has none.
+  const modelSettings = settings ? sessionSettings(settings, detail?.choice, catalog) : null;
+  // Nothing connected runs the session's model yet; a model of its own is judged once the catalog is read.
+  const disconnected = settings !== null && (modelSettings !== settings ? catalog !== null && modelSettings!.route === null : settings.route === null);
 
   useEffect(() => {
     if (!selected) return;
@@ -387,17 +390,16 @@ export function ChatView({ daemon, nav, active = true, onSettings }: {
     setSent((n) => n + 1);
     api.compact(id, instructions).then(() => loadDetail(id), (e: Error) => failWith(() => compactNow(instructions))(e));
   };
-  const catalog = useCatalog(settings);
   const nameOf = (id: string): string => {
     for (const p of catalog?.providers ?? []) for (const m of p.models) if (m.id === id) return `${p.name} ${m.name}`;
     return id;
   };
-  const listedWindow = settings ? catalog?.providers.find((p) => p.id === settings.provider)?.models.find((m) => m.id === settings.model)?.contextWindow : undefined;
+  const listedWindow = modelSettings ? catalog?.providers.find((p) => p.id === modelSettings.provider)?.models.find((m) => m.id === modelSettings.model)?.contextWindow : undefined;
   const mainContext = detail?.context?.main;
   // The daemon's, from the whole transcript; worked out here only for a daemon that sends none.
   const compacting = detail?.compacting ?? !!detail?.transcript.some((t) => t.kind === "compaction" && !t.parent && t.state === "running");
-  const runtimeCompacts = settings?.route === "claude";
-  const meterView = settings ? contextView(mainContext, settings.model, listedWindow) : null;
+  const runtimeCompacts = modelSettings?.route === "claude";
+  const meterView = modelSettings ? contextView(mainContext, modelSettings.model, listedWindow) : null;
   // Dismissed per session, until it reaches the next level.
   const [warnDismissed, setWarnDismissed] = useState<string | null>(null);
   const warnKey = detail && meterView ? `${detail.id}:${meterView.level}` : null;
@@ -699,7 +701,7 @@ export function ChatView({ daemon, nav, active = true, onSettings }: {
             )}
             {flowAsk && !busy && <FlowLauncher key={flowAsk} text={flowAsk} run={runFlow} onClose={() => setFlowAsk(null)} />}
             {actionAsk && !busy && <ActionLauncher key={actionAsk} text={actionAsk} run={runAction} onClose={() => setActionAsk(null)} />}
-            {settings && disconnected && <div className="composer-connect"><ConnectCard settings={settings} onSettings={setSettings} /></div>}
+            {settings && modelSettings && disconnected && <div className="composer-connect"><ConnectCard settings={modelSettings} onSettings={setSettings} onPick={(provider, model) => api.setSessionModel(detail.id, { provider, model })} /></div>}
             {meterView && meterView.level === "high" && !compacting && warnKey !== warnDismissed && (
               <ContextWarning view={meterView} runtime={runtimeCompacts} busy={busy} onCompact={() => compactNow()} onDismiss={() => setWarnDismissed(warnKey)} />
             )}
@@ -732,19 +734,19 @@ export function ChatView({ daemon, nav, active = true, onSettings }: {
               height={settings?.composerHeight ?? null}
               onHeight={(composerHeight) => void api.saveSettings({ composerHeight }).then(setSettings, fail)}
               picker={<>
-                {settings && <ModelAndEffort settings={settings} onSettings={setSettings} />}
-                {settings && (
+                {settings && <ModelAndEffort settings={settings} onSettings={setSettings} session={{ id: detail.id, choice: detail.choice }} />}
+                {settings && modelSettings && (
                   <ContextMeter
                     context={mainContext}
                     totals={detail.totals}
-                    model={settings.model}
-                    modelName={nameOf(settings.model)}
+                    model={modelSettings.model}
+                    modelName={nameOf(modelSettings.model)}
                     nameOf={nameOf}
                     listedWindow={listedWindow}
                     busy={busy}
                     compacting={compacting}
                     runtime={runtimeCompacts}
-                    route={settings.route}
+                    route={modelSettings.route}
                     onCompact={() => compactNow()}
                     owner={openThread ? "Main" : undefined}
                   />
@@ -773,7 +775,12 @@ export function ChatView({ daemon, nav, active = true, onSettings }: {
 }
 
 /** Nothing connected runs the selected model: sign in here (a key is the fallback), or pick another model. */
-function ConnectCard({ settings, onSettings }: { settings: StudioSettings; onSettings: (s: StudioSettings) => void }) {
+function ConnectCard({ settings, onSettings, onPick }: {
+  settings: StudioSettings;
+  onSettings: (s: StudioSettings) => void;
+  /** A session's: another model picked here becomes that session's own (#553). */
+  onPick?: (vendor: VendorId, model: string) => Promise<unknown>;
+}) {
   const catalog = useCatalog(settings);
   return (
     <div className="keyform">
@@ -788,7 +795,7 @@ function ConnectCard({ settings, onSettings }: { settings: StudioSettings; onSet
       )}
       <div className="row connect-other">
         <span className="dim small">Or choose another model:</span>
-        <ModelPicker settings={settings} onSettings={onSettings} />
+        <ModelPicker settings={settings} onSettings={onSettings} onPick={onPick} />
       </div>
     </div>
   );

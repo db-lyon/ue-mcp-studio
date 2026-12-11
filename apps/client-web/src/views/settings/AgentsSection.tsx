@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { IMAGE_EDGES, MAX_SUBAGENTS_PER_TURN, UNLIMITED_SUBAGENTS, anythingConnected, type ImageSize, type KeyProviderId, type NativeOverview, type StudioSettings, type SubagentMode, type UsageSettings } from "@ue-mcp-studio/shared";
+import { DEFAULT_MODEL_NOTE } from "@ue-mcp-studio/client-core";
 import { api, notThere } from "../../api";
 import { EffortPicker, ModelPicker } from "../ModelPicker";
 import { Head, type SettingsSection } from "../SettingsHub";
@@ -48,7 +49,7 @@ export function AgentsSection({ onSection }: { onSection: (s: SettingsSection) =
       <Head title="Agents" lead="The chat model, the worker, and the project's agent files (read only)." />
       {msg.node}
       <Card label="Main agent">
-        <p className="muted small">Same setting as the chat's model picker.</p>
+        <p className="muted small">{DEFAULT_MODEL_NOTE}</p>
         <div className="cfg-inline">
           <ModelPicker settings={settings} onSettings={setSettings} />
           <EffortPicker settings={settings} onSettings={setSettings} />

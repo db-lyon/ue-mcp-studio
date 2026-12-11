@@ -8,7 +8,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { COMPACTED_PREFIX, deriveSession, type ContextUsage, type SessionSpend } from "@ue-mcp-studio/shared";
-import type { TurnFacts, ApprovalRequest, QueuedMessage, SessionDetail, SessionSummary, TimelineMark, TouchedItem, TranscriptEntry, TurnStatus } from "@ue-mcp-studio/shared";
+import type { TurnFacts, ApprovalRequest, QueuedMessage, SessionDetail, SessionModel, SessionSummary, TimelineMark, TouchedItem, TranscriptEntry, TurnStatus } from "@ue-mcp-studio/shared";
 import type { MessageParam } from "./providers.js";
 import { PendingWrites, writeFileAtomic } from "./atomic-write.js";
 import { modelName } from "./models.js";
@@ -100,6 +100,8 @@ export interface StoredSession {
   /** The model and the way it was reached for the last turn. */
   model?: string;
   route?: string | null;
+  /** The session's own model (#553); absent or null runs on the Settings default until its first turn pins it. */
+  choice?: SessionModel | null;
   /** Calls waiting for the user to allow them. Only the running daemon can answer one. */
   approvals?: ApprovalRequest[];
   /** Kinds of call the user allowed for the rest of the session: shell, edit. */
@@ -365,7 +367,7 @@ ${text}` }] } as MessageParam,
   static detail(s: StoredSession, messageable?: (callId: string) => boolean): SessionDetail {
     // What a client must not work out from the page of the transcript it holds: from the whole one, here.
     const derived = deriveSession(s.transcript, { status: s.status, asked: new Set((s.approvals ?? []).map((a) => a.toolUseId)), seen: s.seen, dismissed: s.dismissed, tokens: s.tokens, context: publicContext(s), ...(messageable ? { messageable } : {}) });
-    return { ...SessionStore.summary(s), ...derived, transcript: s.transcript, touched: s.touched, draft: s.draft, seen: s.seen ?? [], dismissed: s.dismissed ?? [], queue: s.queue ?? [], ...(s.mainFree && (s.status === "running" || s.status === "waiting") ? { mainFree: true } : {}), error: s.error, approvals: s.approvals ?? [], ...(s.turn ? { turn: turnFacts(s.transcript, s.turn) } : {}), review: s.review ?? null, timeline: s.timeline ?? [], tokens: s.tokens ?? {}, context: publicContext(s), ...(s.totals ? { totals: s.totals } : {}) };
+    return { ...SessionStore.summary(s), ...derived, transcript: s.transcript, touched: s.touched, draft: s.draft, seen: s.seen ?? [], dismissed: s.dismissed ?? [], queue: s.queue ?? [], ...(s.mainFree && (s.status === "running" || s.status === "waiting") ? { mainFree: true } : {}), error: s.error, approvals: s.approvals ?? [], ...(s.turn ? { turn: turnFacts(s.transcript, s.turn) } : {}), review: s.review ?? null, choice: s.choice ?? null, timeline: s.timeline ?? [], tokens: s.tokens ?? {}, context: publicContext(s), ...(s.totals ? { totals: s.totals } : {}) };
   }
 }
 

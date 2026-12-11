@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from "react";
 import { View } from "react-native";
-import { notThere, type SettingsSection } from "@ue-mcp-studio/client-core";
+import { DEFAULT_MODEL_NOTE, notThere, type SettingsSection } from "@ue-mcp-studio/client-core";
 import { IMAGE_EDGES, MAX_SUBAGENTS_PER_TURN, UNLIMITED_SUBAGENTS, anythingConnected, type ImageSize, type KeyProviderId, type NativeOverview, type StudioSettings, type SubagentMode, type UsageSettings } from "@ue-mcp-studio/shared";
 import { Banner, Card, bannerText, useTheme } from "../../ui";
 import { CardLabel, Head, NumberField, Seg, SettingRow, Switch, Txt, useMessage } from "./controls";
@@ -55,7 +55,7 @@ export function AgentsSection({ onSection }: { onSection: (s: SettingsSection) =
       <Card>
         <CardLabel>Main agent</CardLabel>
         <Txt size={12} tone="muted" style={{ marginBottom: 12 }}>
-          Same setting as the chat's model picker.
+          {DEFAULT_MODEL_NOTE}
         </Txt>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <ModelPicker settings={settings} onSettings={setSettings} />

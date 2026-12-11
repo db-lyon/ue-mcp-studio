@@ -6,6 +6,7 @@
 import type { DaemonEvent } from "ue-mcp/daemon";
 import type {
   AuthMethods,
+  SessionModel,
   EmailCodeSent,
   EmailSignedIn,
   RegistryAccountView,
@@ -199,6 +200,8 @@ export const api = {
   settings: () => call<unknown>("GET", "/v1/ext/studio/settings").then(settingsOf),
   saveSettings: (u: StudioSettingsUpdate) => call<unknown>("PUT", "/v1/ext/studio/settings", u).then(settingsOf),
   models: () => call<unknown>("GET", "/v1/ext/studio/models").then(catalogOf),
+  /** The session's own model (#553); null goes back to the Settings default. */
+  setSessionModel: (sessionId: string, choice: SessionModel | null) => call<{ choice: SessionModel | null }>("PUT", `/v1/ext/studio/sessions/${encodeURIComponent(sessionId)}/model`, choice),
   endpoints: () => call<CustomEndpointList>("GET", "/v1/ext/studio/endpoints"),
   addEndpoint: (e: CustomEndpointInput) => call<CustomEndpoint>("POST", "/v1/ext/studio/endpoints", e),
   saveEndpoint: (id: string, e: CustomEndpointInput) => call<CustomEndpoint>("PUT", `/v1/ext/studio/endpoints/${encodeURIComponent(id)}`, e),

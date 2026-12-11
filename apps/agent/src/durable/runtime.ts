@@ -62,7 +62,7 @@ export interface DurableHooks {
   /** What it is printing meanwhile. */
   localOutput(s: StoredSession, callId: string, text: string): void;
   replyToUser(s: StoredSession, callId: string, input: Record<string, unknown>): ToolExecution;
-  skill(name: unknown): { text: string; isError: boolean };
+  skill(s: StoredSession, name: unknown): { text: string; isError: boolean };
   /** Count a request's spend for the main agent (null) or a subagent. */
   spent(s: StoredSession, agent: string | null, u: TokenUsage, model: string, tokens?: boolean): void;
   /** Count tokens and cost from a spend ledger, without a request: the entries count those. */
@@ -87,7 +87,8 @@ export interface DurableHooks {
   /** Editor consent: the subagents a go_after_subagents vote waited for ended; release the session's hold. */
   releaseHold?(s: StoredSession, callId: string): Promise<void>;
   deliver(s: StoredSession, callId: string, n: number, to: "read" | "main"): void;
-  mainSpec(): AgentSpec;
+  /** The session's main agent's spec, on the session's own model and route. */
+  mainSpec(s: StoredSession): AgentSpec;
   credential(route: string): Promise<string | null>;
 }
 
@@ -238,7 +239,7 @@ export class DurableTurns {
     try {
       // The conversation so far, without the message this reply answers.
       await this.move(s, s.messages.slice(0, -1));
-      await this.client.call("submit", { sessionId: keyOf(s), requestId: crypto.randomUUID(), content: userContent(content), agent: this.h.mainSpec(), whenBusy: "steer" });
+      await this.client.call("submit", { sessionId: keyOf(s), requestId: crypto.randomUUID(), content: userContent(content), agent: this.h.mainSpec(s), whenBusy: "steer" });
       return null;
     } catch (e) {
       if (this.h.active.get(s.id) === controller) this.h.active.delete(s.id);
@@ -301,7 +302,7 @@ export class DurableTurns {
         this.h.replying.add(s.id);
         this.h.active.set(s.id, new AbortController());
       }
-      await this.client.call("submit", { sessionId: keyOf(s), requestId: crypto.randomUUID(), content: userContent(content), agent: this.h.mainSpec(), whenBusy: "steer", ...(interject ? { interrupt: true } : {}) });
+      await this.client.call("submit", { sessionId: keyOf(s), requestId: crypto.randomUUID(), content: userContent(content), agent: this.h.mainSpec(s), whenBusy: "steer", ...(interject ? { interrupt: true } : {}) });
       return true;
     } catch (e) {
       this.h.host.log.warn(`session ${s.id}: the durable runtime did not take the message`, e);
@@ -318,7 +319,7 @@ export class DurableTurns {
   async steer(s: StoredSession, requestId: string, text: string): Promise<boolean> {
     if (!s.durable || !this.h.replying.has(s.id)) return false;
     try {
-      await this.client.call("submit", { sessionId: keyOf(s), requestId, content: text, agent: this.h.mainSpec(), whenBusy: "steer" });
+      await this.client.call("submit", { sessionId: keyOf(s), requestId, content: text, agent: this.h.mainSpec(s), whenBusy: "steer" });
       return true;
     } catch (e) {
       this.h.host.log.warn(`session ${s.id}: the durable runtime did not take the note`, e);
@@ -698,7 +699,7 @@ export class DurableTurns {
         return;
       }
       if (name === "skill") {
-        const r = this.h.skill(req.input.name);
+        const r = this.h.skill(s, req.input.name);
         this.h.recordOutcome(s, { id: req.callId, name, input: req.input, state: "done", result: r.text, isError: r.isError }, r.isError ? "error" : "done");
         this.client.answer(reqId, { text: r.text, isError: r.isError, outcome: r.isError ? "error" : "done", touched: [], saved: [] });
         return;

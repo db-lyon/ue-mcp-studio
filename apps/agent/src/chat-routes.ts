@@ -14,6 +14,7 @@
  *   GET  /sessions/:id              one session's transcript and state
  *   DELETE /sessions/:id            remove one (stops its turn first)
  *   PUT  /sessions/:id/draft        the unsent message, kept across reloads
+ *   PUT  /sessions/:id/model        the session's own model: { provider, model }, or null for the Settings default
  *   POST /sessions/:id/seen         a subagent thread the user opened, so it is no longer new
  *   POST /sessions/:id/messages     send a message; the turn runs in the background
  *   POST /sessions/:id/flow         a /flow: { name, params?, text? }, run through the daemon's /v1/flows/<name>/run
@@ -57,7 +58,8 @@ import { setImageEdge } from "./images.js";
 import type { ActionRunRequest, ApprovalDecision, FlowRunRequest, FeedbackReport, VcsStatus, AttachmentUpload, ModelRoute, SessionUpdate, SignInId, StudioSettings, StudioSettingsUpdate, AccountUsage, StudioAccountResponse } from "@ue-mcp-studio/shared";
 import { MENTION_KINDS, splitActionName, type MentionKind } from "@ue-mcp-studio/shared";
 import { AgentRunner, RESTART_CAUSE_FILE } from "./runner.js";
-import { SessionStore, hasConversation } from "./sessions.js";
+import { SessionStore, hasConversation, type StoredSession } from "./sessions.js";
+import { parseSessionModel, pinSessionModel, sessionModelOf, workerModelOf } from "./session-model.js";
 import { SettingsStore } from "./settings.js";
 import { fetchAccountUsage } from "./account-usage.js";
 import { EndpointStore, registerEndpointRoutes } from "./endpoints.js";
@@ -108,7 +110,7 @@ import { userHome } from "./instructions.js";
 import { replyImages } from "./reply-images.js";
 import { loadout } from "./native.js";
 import { composeNative, modelOf, toolsFor, type NativeHelper, type NativeRun } from "./native-runtime.js";
-import { KEY_PROVIDER_IDS, STUDIO_PLAN_AVAILABLE, conventionOf, endpointIdOf, endpointVendor, type KeyProviderId, type VendorId } from "@ue-mcp-studio/shared";
+import { KEY_PROVIDER_IDS, STUDIO_PLAN_AVAILABLE, conventionOf, endpointIdOf, endpointVendor, type KeyProviderId, type SessionModel, type VendorId } from "@ue-mcp-studio/shared";
 
 /** The longest a turn that starts or resumes after the daemon starts waits for the sign-ins to be read. */
 const SIGN_INS_READY_MS = 20_000;
@@ -183,7 +185,16 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
     hasEndpoint: (id) => endpoints.get(id) !== null,
     order: settings.routeOrder(),
   }, endpoints.list()));
+  /** The Settings default's route: what a session with no model of its own runs on. */
   const route = (): ModelRoute => routeOf(settings.provider(), settings.model());
+  /** A session's model (#553): its own, else the Settings default. */
+  const defaultModel = (): SessionModel => ({ provider: settings.provider(), model: settings.model() });
+  const choiceOf = (s: StoredSession): SessionModel => sessionModelOf(s, defaultModel);
+  /** How a session's model runs now. */
+  const routeFor = (s: StoredSession): ModelRoute => {
+    const c = choiceOf(s);
+    return routeOf(c.provider, c.model);
+  };
   const endpointName = (vendor: string): string | null => {
     const id = endpointIdOf(vendor);
     return id === null ? null : endpoints.get(id)?.name ?? id;
@@ -292,26 +303,29 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
       return new Map();
     }
   };
-  let nativeCache: { at: number; key: string; run: NativeRun | null } | null = null;
-  const nativeRun = (): NativeRun | null => {
+  // Sessions on different models read different vendors' files: one cached read per model and route.
+  let nativeCache = new Map<string, { at: number; run: NativeRun | null }>();
+  const nativeRun = (s: StoredSession): NativeRun | null => {
     if (!settings.usage().projectInstructions) return null;
-    const vendor = settings.provider();
-    const key = `${vendor}:${settings.model()}:${route()}`;
-    if (nativeCache && nativeCache.key === key && Date.now() - nativeCache.at < 3000) return nativeCache.run;
+    const { provider: vendor, model: mainModel } = choiceOf(s);
+    const mainRoute = routeOf(vendor, mainModel);
+    const key = `${vendor}:${mainModel}:${mainRoute}`;
+    const cached = nativeCache.get(key);
+    if (cached && Date.now() - cached.at < 3000) return cached.run;
     const convention = conventionOf(vendor);
     const l = loadout(convention, api.projectDir, userHome(), skillOwners());
     const helpers: NativeHelper[] = l.subagents.filter((a) => !a.problems.some((p) => p.endsWith("is required"))).map((a) => {
       const { allowed } = toolsFor(a);
       const wants = modelOf(convention, a.model);
       const base = { name: a.name, description: a.description, prompt: a.prompt, allowed, maxTurns: a.maxTurns, effort: a.effort, ...(a.background ? { background: true } : {}) };
-      if (!wants || (wants.vendor === vendor && wants.model === settings.model())) return base;
+      if (!wants || (wants.vendor === vendor && wants.model === mainModel)) return base;
       const r = KEY_PROVIDER_IDS.includes(wants.vendor as KeyProviderId) ? routeOf(wants.vendor as KeyProviderId, wants.model) : null;
       if (!r) return { ...base, note: `Its file names ${a.model}, which nothing on this machine runs; it runs on the main agent's model.` };
       // A model only the Claude sign-in reaches runs as a session of its own in that runtime, as any subagent there does.
       return { ...base, run: { model: wants.model, vendor: wants.vendor, route: r, provider: () => providerFor(settings, r, providerContext(), wants.vendor as KeyProviderId) } };
     });
-    const run: NativeRun = { convention, loadout: l, composed: composeNative(l), helpers, skills: l.skills, sdkLoads: route() === "claude" };
-    nativeCache = { at: Date.now(), key, run };
+    const run: NativeRun = { convention, loadout: l, composed: composeNative(l), helpers, skills: l.skills, sdkLoads: mainRoute === "claude" };
+    nativeCache.set(key, { at: Date.now(), run });
     return run;
   };
   // ue-mcp asks before each flow step as it runs when it offers "flows.stepApproval"; older daemons get the plan check.
@@ -320,10 +334,12 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
   const durableSetting = new DurableSetting(api.dataDir);
   const nodeTooOld = durableSetting.blocked();
   if (nodeTooOld) api.log.warn(nodeTooOld);
-  const durableRoute = () => {
-    const r = durableRouteOf(route(), settings.provider());
+  const durableRoute = (s: StoredSession) => {
+    const r = durableRouteOf(routeFor(s), choiceOf(s).provider);
     return durableSetting.on(r) ? r : null;
   };
+  /** The model a session's subagents run on: the worker model when it is of the session's vendor, else the session's own. */
+  const subagentModelFor = (s: StoredSession): string => workerModelOf(choiceOf(s), settings.usage().subagentModel);
   const endpointOf = (id: string) => {
     const e = endpoints.get(id);
     return e ? { baseUrl: e.baseUrl, key: endpoints.key(id) } : null;
@@ -341,19 +357,27 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
     // The notifier is registered below, once the runner exists; a call comes only from a turn, after both.
     notify: (sessionId, title, text) => notifications.notifier.emit("agent.notice", sessionId, title, text, { sessionId }),
     store,
-    provider: () => providerFor(settings, route(), providerContext()),
-    model: () => settings.model(),
+    // Each session's own model, provider and route (#553); a session with none runs on the Settings default.
+    provider: (s) => {
+      const c = choiceOf(s);
+      return providerFor(settings, routeOf(c.provider, c.model), providerContext(), c.provider, c.model);
+    },
+    model: (s) => choiceOf(s).model,
     effort: () => settings.effort(),
     usage: () => settings.usage(),
     surfaces,
-    subagentModel: () => settings.subagentModel(),
-    subscription: () => route() === "claude",
+    subagentModel: subagentModelFor,
+    subscription: (s) => routeFor(s) === "claude",
+    pinModel: (s) => {
+      if (pinSessionModel(s, defaultModel)) store.save(s, { touch: false });
+    },
     ready: () => (signInsRead ? null : signInsReady),
     // A key names its vendor, since model names no longer do.
-    route: () => {
-      const r = route();
-      if (r === "endpoint") return endpointName(settings.provider());
-      if (r === "key") return `${PROVIDERS[settings.provider() as KeyProviderId].name} key`;
+    route: (s) => {
+      const r = routeFor(s);
+      const vendor = choiceOf(s).provider;
+      if (r === "endpoint") return endpointName(vendor);
+      if (r === "key") return `${PROVIDERS[vendor as KeyProviderId].name} key`;
       return ({ claude: "Claude Code login", chatgpt: "ChatGPT sign-in", studio: "UE-MCP account" } as Record<string, string>)[r ?? ""] ?? null;
     },
     askBeforeChanges: () => settings.askBeforeChanges(),
@@ -375,11 +399,11 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
     }),
     durable: {
       route: durableRoute,
-      routeSpec: (model, on) => {
+      routeSpec: (model, on, s) => {
         // A helper on another vendor's model runs on that model's own route, in the same harness.
-        const r = on ? durableRouteOf(on.route as ModelRoute, on.vendor as VendorId) : durableRoute();
+        const r = on ? durableRouteOf(on.route as ModelRoute, on.vendor as VendorId) : durableRoute(s);
         if (!r) throw new Error(on ? `Nothing on this computer runs ${model} on the durable runtime.` : "The durable runtime is off for this route.");
-        return routeSpec({ route: r, model, vendor: (on?.vendor ?? settings.provider()) as VendorId, gatewayUrl: settings.gatewayUrl(), agentVersion, endpoint: endpointOf });
+        return routeSpec({ route: r, model, vendor: (on?.vendor ?? choiceOf(s).provider) as VendorId, gatewayUrl: settings.gatewayUrl(), agentVersion, endpoint: endpointOf });
       },
       credential: async (r) => {
         if (r === "studio") return accountToken();
@@ -501,17 +525,23 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
   registerEndpointRoutes(api, {
     store: endpoints,
     changed: () => {
-      nativeCache = null;
+      nativeCache = new Map();
       api.events.publish("settings.changed", {});
     },
     // A model selected on a removed endpoint has nothing to run it: the model follows what is connected again.
     removed: (id) => {
       if (settings.provider() === endpointVendor(id)) settings.forgetModel();
+      // A session whose own model ran there goes back to the Settings default.
+      for (const s of store.all()) {
+        if (s.choice?.provider !== endpointVendor(id)) continue;
+        s.choice = null;
+        store.save(s, { touch: false });
+      }
     },
   });
   // Refresh every endpoint's models at startup so no one has to press Read models. A failure is kept on the endpoint beside its saved list.
   void endpoints.refreshAll().then(() => {
-    nativeCache = null;
+    nativeCache = new Map();
     api.events.publish("settings.changed", {});
   }, () => undefined);
   registerNativeRoutes(api, {
@@ -789,6 +819,17 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
     store.save(s);
     api.events.publish("session.changed", { sessionId: s.id, status: s.status, waitingCause: s.waitingCause });
     return { body: SessionStore.summary(s) };
+  });
+  // The session's own model (#553): the composer's picker sets it; null goes back to the Settings default. Its next reply runs on it.
+  api.route("PUT", "/sessions/:id/model", (req) => {
+    const s = store.get(req.params.id);
+    if (!s) return missing(req.params.id);
+    const parsed = parseSessionModel(req.body);
+    if (!parsed.ok) return bad(parsed.error);
+    s.choice = parsed.choice;
+    store.save(s, { touch: false });
+    api.events.publish("session.changed", { sessionId: s.id, status: s.status, waitingCause: s.waitingCause });
+    return { body: { choice: s.choice } };
   });
   // A dropped or pasted file, saved before the message that carries it is sent.
   api.route("POST", "/sessions/:id/attachments", (req) => {
