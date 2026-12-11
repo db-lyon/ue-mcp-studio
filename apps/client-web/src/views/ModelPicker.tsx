@@ -38,17 +38,22 @@ export function useCatalog(settings: StudioSettings | null): Catalog | null {
 }
 
 /**
- * A picker for a model that follows the main agent's unless one is chosen:
- * the main agent's vendor only, with the follow choice first.
+ * A picker for a model that follows the main agent's unless one is chosen,
+ * with the follow choice first: the main agent's vendor only, or every
+ * vendor's models with `anyVendor` (the Worker, which runs on its model's own route).
  */
 export interface Follow<T> {
   /** The chosen value; null follows the main agent. */
   value: T | null;
   /** What null is called, such as "Same as main agent". */
   same: string;
-  onPick: (v: T | null) => Promise<unknown>;
+  onPick: (v: T | null, vendor?: VendorId) => Promise<unknown>;
   /** Names the control for a screen reader. */
   label: string;
+  /** The chosen model's vendor, when it may be another than the main agent's. */
+  vendor?: VendorId | null;
+  /** Offer every vendor's models, not only the main agent's. */
+  anyVendor?: boolean;
 }
 
 /**
@@ -102,7 +107,7 @@ export function ModelPicker({
   };
   const select = (vendor: VendorId, model: string | null) =>
     (follow
-      ? follow.onPick(model).then(done)
+      ? follow.onPick(model, vendor).then(done)
       : onPick
         ? onPick(vendor, model!).then(done)
         : api.saveSettings({ provider: vendor, model: model! }).then((s) => {
@@ -110,12 +115,13 @@ export function ModelPicker({
           done();
         })).catch((e: Error) => setError(e.message));
 
-  // Following, only the main agent's vendor is offered: the worker runs on its sign-in or key.
+  // Following, the main agent's vendor is offered, or every vendor's models where the choice runs on its own route.
+  const followVendor = follow?.vendor ?? settings.provider;
   const providers = follow
-    ? (catalog?.providers ?? []).filter((p) => p.id === settings.provider && KEY_PROVIDER_IDS.includes(p.id as KeyProviderId))
+    ? (catalog?.providers ?? []).filter((p) => (follow.anyVendor || p.id === settings.provider) && KEY_PROVIDER_IDS.includes(p.id as KeyProviderId))
     : catalog?.providers ?? [];
   const current = follow
-    ? follow.value === null ? null : find(catalog, settings.provider, follow.value)
+    ? follow.value === null ? null : find(catalog, followVendor, follow.value)
     : find(catalog, settings.provider, settings.model);
   const via = follow ? null : settings.route;
   const shown = follow
@@ -186,7 +192,7 @@ export function ModelPicker({
                   <span className="eyebrow">{p.name}</span>
                 </div>
                 {p.models.map((m) => {
-                  const selected = follow ? follow.value === m.id : settings.provider === p.id && settings.model === m.id;
+                  const selected = follow ? follow.value === m.id && followVendor === p.id : settings.provider === p.id && settings.model === m.id;
                   const runs = runsVia(catalog!, p, m);
                   // A paired browser cannot add a sign-in or a key: a model nothing runs is greyed and says where to connect it.
                   const remote = !runs && onRemotePage();

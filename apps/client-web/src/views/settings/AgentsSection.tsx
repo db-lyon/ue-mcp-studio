@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { IMAGE_EDGES, MAX_SUBAGENTS_PER_TURN, UNLIMITED_SUBAGENTS, anythingConnected, type ImageSize, type KeyProviderId, type NativeOverview, type StudioSettings, type SubagentMode, type UsageSettings } from "@ue-mcp-studio/shared";
-import { DEFAULT_MODEL_NOTE } from "@ue-mcp-studio/client-core";
+import { DEFAULT_MODEL_NOTE, WORKER_NOTE } from "@ue-mcp-studio/client-core";
 import { api, notThere } from "../../api";
 import { EffortPicker, ModelPicker } from "../ModelPicker";
 import { Head, type SettingsSection } from "../SettingsHub";
@@ -70,7 +70,7 @@ export function AgentsSection({ onSection }: { onSection: (s: SettingsSection) =
       </Card>
 
       <Card label="Worker">
-        <p className="muted small">Studio's built-in subagent. It runs on the main agent's sign-in or key.</p>
+        <p className="muted small">{WORKER_NOTE}</p>
         <div className="cfg-inline">
           <ModelPicker
             settings={settings}
@@ -79,9 +79,11 @@ export function AgentsSection({ onSection }: { onSection: (s: SettingsSection) =
             follow={{
               label: "Worker model",
               same: SAME,
-              // A model of another vendor is not used: the worker runs on the main agent's.
-              value: settings.usage.subagentModel?.provider === settings.provider ? settings.usage.subagentModel.model : null,
-              onPick: (model) => saveUsage({ subagentModel: model ? { provider: settings.provider as KeyProviderId, model } : null }),
+              // Any vendor's model: one of another vendor than the main agent's runs on its own sign-in or key.
+              value: settings.usage.subagentModel?.model ?? null,
+              vendor: settings.usage.subagentModel?.provider ?? null,
+              anyVendor: true,
+              onPick: (model, vendor) => saveUsage({ subagentModel: model && vendor ? { provider: vendor as KeyProviderId, model } : null }),
             }}
           />
           <EffortPicker

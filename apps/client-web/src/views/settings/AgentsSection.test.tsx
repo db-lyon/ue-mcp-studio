@@ -117,7 +117,7 @@ describe("Agents: what each vendor's own files give its models", () => {
     expect(screen.queryByText(/earlier version/)).toBeNull();
   });
 
-  it("picks the worker's model from the main agent's vendor only, and back to the main agent's", async () => {
+  it("picks the worker's model from any vendor, and back to the main agent's (#678)", async () => {
     m.models.mockResolvedValue({ signedIn: { chatgpt: true }, providers: [
       { id: "openai", name: "OpenAI", connected: false, models: [{ id: "gpt-6-sol", name: "6 Sol", signIns: ["chatgpt"] }, { id: "gpt-6-luna", name: "6 Luna", signIns: ["chatgpt"] }] },
       { id: "anthropic", name: "Anthropic", connected: true, models: [{ id: "claude-haiku-5-5", name: "Haiku 5.5", signIns: [] }] },
@@ -125,18 +125,21 @@ describe("Agents: what each vendor's own files give its models", () => {
     await show();
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: /^Worker model/ })));
     const menu = screen.getByRole("listbox");
-    expect([...menu.querySelectorAll("[role=option]")].map((o) => o.querySelector("span")?.textContent)).toEqual(["Same as main agent", "6 Sol", "6 Luna"]);
-    await act(async () => void fireEvent.click(screen.getByRole("option", { name: /6 Luna/ })));
-    expect(m.saveSettings).toHaveBeenLastCalledWith({ usage: { subagentModel: { provider: "openai", model: "gpt-6-luna" } } });
-    expect(screen.getByRole("button", { name: "Worker model: 6 Luna" })).toBeTruthy();
+    expect([...menu.querySelectorAll("[role=option]")].map((o) => o.querySelector("span")?.textContent)).toEqual(["Same as main agent", "6 Sol", "6 Luna", "Haiku 5.5"]);
+    await act(async () => void fireEvent.click(screen.getByRole("option", { name: /Haiku 5.5/ })));
+    expect(m.saveSettings).toHaveBeenLastCalledWith({ usage: { subagentModel: { provider: "anthropic", model: "claude-haiku-5-5" } } });
+    expect(screen.getByRole("button", { name: "Worker model: Haiku 5.5" })).toBeTruthy();
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: /^Worker model/ })));
     await act(async () => void fireEvent.click(within(screen.getByRole("listbox")).getByRole("option", { name: "Same as main agent" })));
     expect(m.saveSettings).toHaveBeenLastCalledWith({ usage: { subagentModel: null } });
   });
 
-  it("shows a stored model of another vendor as the main agent's, since the worker does not use it", async () => {
+  it("shows a stored model of another vendor as the worker's own, since the worker now runs on it", async () => {
+    m.models.mockResolvedValue({ signedIn: {}, providers: [
+      { id: "anthropic", name: "Anthropic", connected: true, models: [{ id: "claude-haiku-5-5", name: "Haiku 5.5", signIns: [] }] },
+    ] } as never);
     await show({ subagentModel: { provider: "anthropic", model: "claude-haiku-5-5" } });
-    expect(screen.getByRole("button", { name: "Worker model: Same as main agent" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Worker model: Haiku 5.5" })).toBeTruthy();
   });
 
   it("sets and clears the worker's effort", async () => {
