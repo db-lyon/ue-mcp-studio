@@ -15,6 +15,7 @@
 #include "../src/input.h"
 #include "../src/job.h"
 #include "../src/location.h"
+#include "../src/sse.h"
 #include "../src/toast.h"
 #include "../src/tray.h"
 #include "../src/uemcpinstall.h"
@@ -91,6 +92,26 @@ struct ZOrder {
 }  // namespace
 
 int main() {
+  test("a daemon's event stream is read in any pieces, one call per event (#365)", [] {
+    std::vector<sse::Event> got;
+    sse::Parser p([&](const sse::Event& e) { got.push_back(e); });
+    const std::string stream =
+        "event: daemon.gap\ndata: {}\n\n"
+        ": a comment\r\n"
+        "id: 41\r\nevent: studio.notify\r\ndata: {\"id\":\"n1\",\r\ndata: \"kind\":\"turn.finished\"}\r\n\r\n"
+        "id: 42\nevent: editor.connected\ndata: {}\n\n"
+        "id: 43\nevent: studio.notify\ndata: {\"id\":\"n2\"}\n";
+    // One byte at a time: an event is only handed on at the blank line that ends it.
+    for (char c : stream) p.feed(&c, 1);
+    CHECK(got.size() == 3);
+    CHECK(got[0].type == "daemon.gap" && got[0].id == 0 && got[0].data == "{}");
+    CHECK(got[1].type == "studio.notify" && got[1].id == 41 && got[1].data == "{\"id\":\"n1\",\n\"kind\":\"turn.finished\"}");
+    CHECK(got[2].type == "editor.connected" && got[2].id == 42);
+    CHECK(p.lastId() == 43);
+    p.feed("\n", 1);
+    CHECK(got.size() == 4 && got[3].data == "{\"id\":\"n2\"}");
+  });
+
   test("a crash report's message is read, decoded and kept to one line (#367)", [] {
     CHECK(diag::crashMessage("<FGenericCrashContext><RuntimeProperties><ErrorMessage>Assertion failed: Ptr != nullptr &amp;&amp; x &lt; 3\r\n  [File:Foo.cpp]</ErrorMessage></RuntimeProperties></FGenericCrashContext>") ==
           "Assertion failed: Ptr != nullptr && x < 3 [File:Foo.cpp]");
@@ -712,6 +733,21 @@ int main() {
     CHECK(!job::allowed("PUT", "/v1/ext/studio/remote/lock/pin"));
     CHECK(!job::allowed("GET", "/v1/ext/studio/remote/lock"));
     CHECK(!job::allowed("DELETE", "/v1/ext/studio/sessions/Zk3_x-9QmA1bC2dE"));
+  });
+
+  test("the app reads the notification settings and answers an approval's notification, and nothing more (#365)", [] {
+    const std::string s = "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed", a = "6ec0bd7f-11c0-43da-975e-2a8ad9ebae0b";
+    CHECK(job::allowed("GET", "/v1/ext/studio/notifications"));
+    CHECK(job::allowed("GET", "/v1/ext/studio/notifications/desktop"));
+    CHECK(job::allowed("POST", "/v1/ext/studio/notifications/delivery"));
+    CHECK(job::allowed("POST", "/v1/ext/studio/sessions/" + s + "/approvals/" + a));
+    CHECK(!job::allowed("GET", "/v1/ext/studio/sessions/" + s + "/approvals/" + a));
+    CHECK(!job::allowed("POST", "/v1/ext/studio/sessions/" + s + "/approvals/"));
+    CHECK(!job::allowed("POST", "/v1/ext/studio/sessions/" + s + "/approvals/" + a + "/x"));
+    CHECK(!job::allowed("POST", "/v1/ext/studio/sessions/../x/approvals/" + a));
+    CHECK(!job::allowed("POST", "/v1/ext/studio/sessions/" + s + "/messages"));
+    CHECK(!job::allowed("PUT", "/v1/ext/studio/notifications"));
+    CHECK(!job::allowed("PUT", "/v1/ext/studio/notifications/desktop"));
   });
 
   test("a toast's text is escaped into its XML", [] {

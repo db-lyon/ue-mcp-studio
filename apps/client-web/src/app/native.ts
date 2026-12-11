@@ -160,6 +160,16 @@ export interface OpenIde extends Done {
 
 type Call = (arg?: unknown) => Promise<unknown>;
 
+/** What the host's notify answered: shown or not, Windows' notification setting for the app, and why it failed. */
+export interface NotifyAnswer {
+  ok: boolean;
+  via?: string;
+  setting?: string;
+  hr?: string;
+  error?: string;
+  duplicate?: boolean;
+}
+
 export interface AppHost {
   getstate(): Promise<HostState>;
   refreshnode(): Promise<HostState>;
@@ -196,6 +206,10 @@ export interface AppHost {
   /** The notification area and starting with Windows (#365); absent from an older host. */
   getbackground?(): Promise<Background>;
   setbackground?(arg: { tray?: boolean; startup?: boolean }): Promise<Background>;
+  /** Follow these projects' daemons for their notices (#365); absent from an older host. */
+  notices?(arg: { keys: string[] }): Promise<boolean>;
+  /** Show a notice as a Windows notification (#365); absent from an older host. */
+  notify?(arg: { key: string; id: string; title: string; text: string; target: { sessionId?: string; runId?: string; approvalId?: string; dialogId?: string }; group: string; actions?: Array<{ id: string; label: string }> }): Promise<NotifyAnswer>;
   /** A .uproject dropped on the page (#364); absent from an older host. */
   dropproject?(file: File): Promise<Done>;
   removeproject(arg: { uproject: string }): Promise<Done>;

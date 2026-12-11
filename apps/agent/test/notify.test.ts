@@ -208,6 +208,25 @@ describe("Notifier", () => {
     expect(lines.at(-1)).toContain("sent active=phone presence=[desktop idle input=63m02s, phone active input=7s]");
   });
 
+  it("says whether a Studio window is open, idle or not, so the UE-MCP Launcher does not show the same notice (#365)", () => {
+    const { n, ev, published, tick } = setup({ s1: session() });
+    n.presence.report("tab", "desktop", true);
+    ev("approval.requested", { sessionId: "s1", approvalId: "a1", tool: "shell" });
+    n.presence.report("win", "desktop", false, undefined, undefined, true);
+    ev("approval.requested", { sessionId: "s1", approvalId: "a2", tool: "shell" });
+    tick(PRESENCE_TTL_MS + 1);
+    ev("approval.requested", { sessionId: "s1", approvalId: "a3", tool: "shell" });
+    expect(published.map((p) => p.windowOpen)).toEqual([false, true, false]);
+  });
+
+  it("an editor crash is editor.crashed; an editor closed on purpose notifies nothing (#365)", () => {
+    const { n, published } = setup();
+    n.observe({ type: "editor.disconnected", data: { editor: "Vale", cause: "closed" } });
+    n.observe({ type: "editor.disconnected", data: { editor: "Vale", cause: "crashed" } });
+    expect(published).toHaveLength(1);
+    expect(published[0]).toMatchObject({ kind: "editor.crashed", title: "Unreal Editor crashed", text: "Vale closed unexpectedly", target: {} });
+  });
+
   it("keeps the latest notices for a device opened from a push", () => {
     const { n, ev } = setup({ s1: session() });
     for (let i = 0; i < 25; i++) ev("approval.requested", { sessionId: "s1", approvalId: `a${i}`, tool: "shell" });
@@ -252,6 +271,14 @@ describe("the notification routes", () => {
     expect(notifier.presence.describe()).toContain("phone active input=unknown");
     expect(notifier.presence.active()).toEqual(["phone"]);
     expect(call("POST /notifications/presence", { id: "x", device: "tv", active: true }).status).toBe(400);
+  });
+
+  it("takes whether a device's page shows Windows notifications itself", () => {
+    const { call, notifier } = api();
+    call("POST /notifications/presence", { id: "tab", device: "desktop", active: true });
+    expect(notifier.presence.windowOpen()).toBe(false);
+    call("POST /notifications/presence", { id: "win", device: "desktop", active: false, toasts: true });
+    expect(notifier.presence.windowOpen()).toBe(true);
   });
 
   it("keeps the computer's own device settings across restarts", () => {

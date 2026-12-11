@@ -99,13 +99,20 @@ export const plainLine = (s: string, n = 60): string =>
 const subject = (title: string | undefined, fallback: string): string => (title && plainLine(title)) || fallback;
 
 export class Presence {
-  private readonly seen = new Map<string, { device: NotifyDevice; active: boolean; at: number; inputAgeMs?: number; viewing?: string }>();
+  private readonly seen = new Map<string, { device: NotifyDevice; active: boolean; at: number; inputAgeMs?: number; viewing?: string; toasts?: boolean }>();
   constructor(private readonly now: () => number = Date.now) {}
 
-  /** `viewing`: the session the device has open on screen, if any. */
-  report(id: string, device: NotifyDevice, active: boolean, inputAgeMs?: number, viewing?: string): void {
+  /** `viewing`: the session the device has open on screen, if any. `toasts`: the page is in a Studio window, which shows Windows notifications. */
+  report(id: string, device: NotifyDevice, active: boolean, inputAgeMs?: number, viewing?: string, toasts?: boolean): void {
     if (this.seen.size > 200) this.seen.clear();
-    this.seen.set(id, { device, active, at: this.now(), ...(typeof inputAgeMs === "number" ? { inputAgeMs } : {}), ...(viewing ? { viewing } : {}) });
+    this.seen.set(id, { device, active, at: this.now(), ...(typeof inputAgeMs === "number" ? { inputAgeMs } : {}), ...(viewing ? { viewing } : {}), ...(toasts ? { toasts } : {}) });
+  }
+
+  /** Whether a Studio window, which shows its own Windows notifications, reported lately, in use or not. */
+  windowOpen(): boolean {
+    const cutoff = this.now() - PRESENCE_TTL_MS;
+    for (const p of this.seen.values()) if (p.toasts && p.at >= cutoff) return true;
+    return false;
   }
 
   /** Whether the owner is looking at this session now: a device in use with it open. */
@@ -197,6 +204,10 @@ export class Notifier {
         return;
       case "studio.context.changed":
         if (sessionId) this.context(sessionId, typeof d.agent === "string" ? d.agent : "main");
+        return;
+      case "editor.disconnected":
+        // ue-mcp's own event: "crashed" when Unreal left a crash behind, not when it was closed or restarted on purpose.
+        if (d.cause === "crashed") this.emit("editor.crashed", undefined, "Unreal Editor crashed", typeof d.editor === "string" && d.editor ? `${d.editor} closed unexpectedly` : "The editor closed unexpectedly", {});
         return;
     }
   }
@@ -319,6 +330,7 @@ export class Notifier {
       text,
       target: clean,
       active: this.presence.active(),
+      windowOpen: this.presence.windowOpen(),
       ...(test ? { test } : {}),
     };
     // A test is not something that happened: "open the latest" never goes to it.
@@ -380,13 +392,13 @@ export function registerNotifications(api: DaemonExtensionApi, o: Omit<NotifierO
     return { body: state(prefs) };
   });
   api.route("POST", "/notifications/presence", (req) => {
-    const b = (req.body ?? {}) as { id?: unknown; device?: unknown; active?: unknown; inputAgeMs?: unknown; viewing?: unknown };
+    const b = (req.body ?? {}) as { id?: unknown; device?: unknown; active?: unknown; inputAgeMs?: unknown; viewing?: unknown; toasts?: unknown };
     if (typeof b.id !== "string" || !b.id || b.id.length > 100 || !DEVICES.includes(b.device as NotifyDevice) || typeof b.active !== "boolean") {
-      return { status: 400, body: { error: "body must be { id, device: desktop | browser | phone, active, inputAgeMs?, viewing? }" } };
+      return { status: 400, body: { error: "body must be { id, device: desktop | browser | phone, active, inputAgeMs?, viewing?, toasts? }" } };
     }
     const age = typeof b.inputAgeMs === "number" && Number.isFinite(b.inputAgeMs) && b.inputAgeMs >= 0 ? b.inputAgeMs : undefined;
     const viewing = typeof b.viewing === "string" && b.viewing.length > 0 && b.viewing.length <= 100 ? b.viewing : undefined;
-    notifier.presence.report(b.id, b.device as NotifyDevice, b.active, age, viewing);
+    notifier.presence.report(b.id, b.device as NotifyDevice, b.active, age, viewing, b.toasts === true);
     return { status: 204 };
   });
   // The computer's own device settings: the window's page storage belongs to the daemon's port, which changes on every restart.
