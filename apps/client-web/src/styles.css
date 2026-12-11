@@ -745,6 +745,14 @@ button.small-button { padding: 0 4px; height: auto; font-size: inherit; }
 .queue-remove { width: 22px; height: 22px; padding: 0; display: grid; place-items: center; font-size: 13px; color: var(--muted); background: transparent; border-color: transparent; }
 .queue-remove:hover:not(:disabled) { color: var(--bad); background: var(--panel-3); border-color: transparent; }
 .msg.user { position: relative; }
+/* Copy as markdown beside a reply, and Copy on a code block: shown on hover or focus, always on a touch screen. */
+.msg.assistant { position: relative; }
+.msg.assistant > .msg-copy { position: absolute; top: 2px; right: -32px; padding: 1px 6px; opacity: 0; }
+.msg.assistant:hover > .msg-copy, .msg.assistant > .msg-copy:focus-visible { opacity: 1; }
+.md-pre { position: relative; }
+.md-pre > .code-copy { position: absolute; top: 4px; right: 4px; opacity: 0; }
+.md-pre:hover > .code-copy, .md-pre > .code-copy:focus-visible { opacity: 1; }
+@media (hover: none) { .msg.assistant > .msg-copy, .md-pre > .code-copy { opacity: 1; } }
 .msg.user .msg-delivery { margin-top: 4px; }
 .msg.user .msg-delivery.undelivered { color: var(--warn-text); font-weight: 600; }
 .msg.user .msg-edit { position: absolute; top: 2px; left: -44px; padding: 1px 6px; opacity: 0; }

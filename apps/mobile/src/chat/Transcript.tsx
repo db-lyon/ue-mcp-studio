@@ -45,12 +45,14 @@ import {
   setThinkingOpen,
   watchThinking,
   provisionalMarkdown,
+  COPIED_MS,
+  COPY_REPLY,
   type AgentState,
   type Call,
   type LiveParts,
   type ThreadItem,
 } from "@ue-mcp-studio/client-core";
-import { Banner, bannerText, baseFont, Button, T, ContentButton, buttonFont, font, labelFont, lineBox, MarkdownPiece, markdownPieces, Output, PIECE_CHARS, Pulse, stopOf, useTheme, type Theme } from "../ui";
+import { Banner, bannerText, baseFont, Button, T, ContentButton, buttonFont, font, Glyph, labelFont, lineBox, MarkdownPiece, markdownPieces, Output, PIECE_CHARS, Pulse, stopOf, useTheme, type Theme } from "../ui";
 import { useProjectNav } from "../nav";
 import { copyText } from "../native/clipboard";
 import { MentionText } from "./MentionMenu";
@@ -326,6 +328,7 @@ export const Reply = memo(function Reply({ text, at, images }: { text: string; a
       <ReplyImagesContext.Provider value={images}>
         <View style={{ alignSelf: "flex-start", maxWidth: "100%", paddingVertical: 10, paddingRight: 13, paddingLeft: 2 }}>
           <ReplyMarkdown text={text} />
+          <CopyReply text={text} />
         </View>
       </ReplyImagesContext.Provider>
     </AssetAnchorContext.Provider>
@@ -339,11 +342,32 @@ export const ReplyPiece = memo(function ReplyPiece({ text, at, piece, count, ima
       <ReplyImagesContext.Provider value={images}>
         <View testID="reply-piece" style={{ alignSelf: "stretch", paddingTop: piece === 0 ? 10 : 0, paddingBottom: piece === count - 1 ? 10 : 0, paddingRight: 13, paddingLeft: 2 }}>
           <MarkdownPiece text={text} piece={piece} links renderMark={renderReplyMark} renderCode={breakable} renderImage={renderReplyImage} />
+          {piece === count - 1 ? <CopyReply text={text} /> : null}
         </View>
       </ReplyImagesContext.Provider>
     </AssetAnchorContext.Provider>
   );
 });
+
+/** Copy as markdown under a reply (the web's .msg-copy): the reply as the agent wrote it, so its formatting survives the paste. */
+function CopyReply({ text }: { text: string }) {
+  const t = useTheme();
+  const [copied, setCopied] = useState(false);
+  const said = copied ? COPY_REPLY.replied : COPY_REPLY.reply;
+  const copy = () => {
+    void copyText(text).then((ok) => {
+      if (!ok) return;
+      setCopied(true);
+      setTimeout(() => setCopied(false), COPIED_MS);
+    });
+  };
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={said} hitSlop={8} onPress={copy} style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, minHeight: 28, marginTop: 2 }}>
+      <Glyph name={copied ? "check" : "copy"} />
+      <Text style={{ ...font(t, "sans", 500, 12, 1.4), color: t.c.muted }}>{said}</Text>
+    </Pressable>
+  );
+}
 
 /** A reply's rows when it is long enough to be cut into pieces, or undefined when it fits one. */
 function replyPieces(key: string, text: string, at: number | undefined, images?: Record<string, ReplyImageInfo>): ThreadRow[] | undefined {

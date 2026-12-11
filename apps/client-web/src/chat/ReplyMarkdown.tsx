@@ -1,7 +1,8 @@
 import Markdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkBreaks from "remark-breaks";
-import { classifyLink, remarkReplyLinks } from "@ue-mcp-studio/client-core";
+import { COPY_REPLY, classifyLink, codeBlockText, remarkReplyLinks, type TextNode } from "@ue-mcp-studio/client-core";
+import { CopyButton } from "./CopyButton";
 import { localImagePath } from "@ue-mcp-studio/shared";
 import { ReplyImage } from "./ReplyImage";
 import { AssetToken, ExactAssetLink } from "./AssetLink";
@@ -29,6 +30,13 @@ const REPLY_COMPONENTS: Components = {
     const token = (props as Marks)["data-asset"];
     return token ? <AssetToken token={token} code /> : <code {...props}>{breakable(children)}</code>;
   },
+  // A fenced block carries a copy button for its code alone.
+  pre: ({ node, children, ...props }) => (
+    <div className="md-pre">
+      <pre {...props}>{children}</pre>
+      <CopyButton text={codeBlockText(node as TextNode | undefined)} className="code-copy ghost small-button" label={COPY_REPLY.code} done={COPY_REPLY.coded} />
+    </div>
+  ),
   // Wide tables scroll in a wrapper of their own instead of squeezing their columns.
   table: ({ node: _node, children, ...props }) => <div className="md-table"><table {...props}>{children}</table></div>,
   span: ({ node: _node, children, ...props }) => {

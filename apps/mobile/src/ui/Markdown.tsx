@@ -16,7 +16,8 @@ import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import remarkBreaks from "remark-breaks";
 import remarkRehype from "remark-rehype";
-import { RELEASE_NOTES_REHYPE, classifyLink, remarkReplyLinks } from "@ue-mcp-studio/client-core";
+import { COPIED_MS, COPY_REPLY, RELEASE_NOTES_REHYPE, classifyLink, remarkReplyLinks } from "@ue-mcp-studio/client-core";
+import { copyText } from "../native/clipboard";
 import { baseFont, font, italic, labelFont, monoNormal } from "./Text";
 import { useTheme } from "./ThemeProvider";
 import type { Theme } from "./theme";
@@ -120,7 +121,7 @@ type Unit =
   | { kind: "node"; node: HNode; weight: number }
   | { kind: "inline"; nodes: HNode[]; weight: number }
   | { kind: "item"; list: HNode; index: number; count: number; weight: number }
-  | { kind: "code"; text: string; lang: string; first: boolean; last: boolean; weight: number }
+  | { kind: "code"; text: string; whole: string; lang: string; first: boolean; last: boolean; weight: number }
   | { kind: "lines"; node: HNode; from: number; to: number; last: boolean; weight: number };
 
 interface Plan {
@@ -169,7 +170,8 @@ function unitsOf(n: HNode): Unit[] {
     const lang = langOf(codeOf(n));
     const runs: string[][] = [];
     for (let i = 0; i < lines.length; i += PIECE_CODE_LINES) runs.push(lines.slice(i, i + PIECE_CODE_LINES));
-    return runs.map((run, i) => ({ kind: "code", text: run.join("\n"), lang, first: i === 0, last: i === runs.length - 1, weight: run.length * CODE_LINE_WEIGHT }));
+    const whole = lines.join("\n");
+    return runs.map((run, i) => ({ kind: "code", text: run.join("\n"), whole, lang, first: i === 0, last: i === runs.length - 1, weight: run.length * CODE_LINE_WEIGHT }));
   }
   if (n.tagName === "p") {
     // Its lines between breaks, grouped; the break at a cut is where one piece ends and the next starts.
@@ -253,7 +255,7 @@ function unitBlock(ctx: Ctx, u: Unit, lists: Map<HNode, Block[]>): Block {
       };
     }
     case "code":
-      return codeBlock(ctx, u.text, u.lang, u.first, u.last);
+      return codeBlock(ctx, u.text, u.lang, u.first, u.last, u.whole);
     case "lines": {
       const kids = (u.node.children ?? []).slice(u.from, u.to);
       return { el: (s) => textRun(ctx, kids, s), mt: 0, mb: u.last ? (ctx.paragraphMargin ?? 8) : 0 };
@@ -487,7 +489,7 @@ function listItems(ctx: Ctx, n: HNode): Block[] {
 const langOf = (code: HNode) => String((code.properties?.className as string[] | undefined)?.find((c) => c.startsWith("language-"))?.slice(9) ?? "");
 
 /** Fenced code, or a run of its lines: `first` and `last` say which ends of the box this run draws. */
-function codeBlock(ctx: Ctx, text: string, lang: string, first: boolean, last: boolean): Block {
+function codeBlock(ctx: Ctx, text: string, lang: string, first: boolean, last: boolean, whole: string = text): Block {
   const { t, body } = ctx;
   const r = 6;
   return {
@@ -498,9 +500,29 @@ function codeBlock(ctx: Ctx, text: string, lang: string, first: boolean, last: b
         <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ paddingTop: first ? 8 : 0, paddingBottom: last ? 8 : 0, paddingHorizontal: 10 }}>
           <Text style={[font(t, "mono", 400, 12), { lineHeight: monoNormal(t, 12), color: body.color }]} selectable>{text}</Text>
         </ScrollView>
+        {first ? <CodeCopy text={whole} /> : null}
       </View>
     ),
   };
+}
+
+/** Copy on a fenced block's first run (the web's .code-copy): the whole block's code alone. */
+function CodeCopy({ text }: { text: string }) {
+  const t = useTheme();
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    void copyText(text).then((ok) => {
+      if (!ok) return;
+      setCopied(true);
+      setTimeout(() => setCopied(false), COPIED_MS);
+    });
+  };
+  const said = copied ? COPY_REPLY.coded : COPY_REPLY.code;
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={said} hitSlop={6} onPress={copy} style={{ position: "absolute", top: 4, right: 4, paddingVertical: 2, paddingHorizontal: 8, borderRadius: 4, backgroundColor: t.c.panel3 }}>
+      <Text style={{ ...font(t, "sans", 500, 11, 1.4), color: t.c.muted }}>{said}</Text>
+    </Pressable>
+  );
 }
 
 /** The sans faces' ascent and descent per em, as Chrome reads them (Plus Jakarta Sans's typo metrics, Roboto's hhea). */

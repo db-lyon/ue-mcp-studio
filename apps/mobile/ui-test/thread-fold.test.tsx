@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { View } from "react-native";
 import { agentThreadPage, deriveSession, sessionAgents, type ToolCallRecord, type TranscriptEntry } from "@ue-mcp-studio/shared";
-import { THREAD_PAGE } from "@ue-mcp-studio/client-core";
+import { COPY_REPLY, THREAD_PAGE } from "@ue-mcp-studio/client-core";
 import { FIRST_ROWS, FOLD_FADE, FOLD_MAX, MainTranscript, PAGE_ROWS, SubagentThread, UNFOLDED_MAX, streamPieces } from "../src/chat/Transcript";
 import { Markdown, MarkdownPiece, PIECE_CHARS, THEMES, ThemeProvider, markdownPieces } from "../src/ui";
 import { longReply } from "../visual-qa/long-reply";
@@ -134,8 +134,8 @@ describe("a thread on a phone", () => {
         ))}
       </View>,
     );
-    // The same text in the same order (a run of code ends its own box instead of a line break).
-    const words = (s: string | null) => (s ?? "").replace(/\s+/g, "");
+    // The same text in the same order (a run of code ends its own box instead of a line break), its code blocks' Copy aside.
+    const words = (s: string | null) => (s ?? "").replace(/\s+/g, "").replace(new RegExp(COPY_REPLY.code, "g"), "");
     expect(words(container.textContent)).toBe(words(whole));
     for (const p of screen.getAllByTestId("piece")) expect((p.textContent ?? "").length).toBeLessThanOrEqual(PIECE_CHARS);
     // The numbered list keeps counting across pieces, and the code is cut between lines.
