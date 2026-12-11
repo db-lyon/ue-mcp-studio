@@ -105,7 +105,7 @@ export function Settings({ onBack, onRemoved, onAbout }: { onBack: () => void; o
         <>
           <SectionLabel>This app</SectionLabel>
           <ListCard>
-            <ListRow title="About" sub="Versions and compatibility" onPress={onAbout} right={<Chevron />} />
+            <ListRow title="About" sub="Versions, compatibility and app updates" onPress={onAbout} right={<Chevron />} />
           </ListCard>
         </>
       ) : null}
