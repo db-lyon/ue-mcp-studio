@@ -53,6 +53,7 @@ import { useFollow, useNow } from "./hooks";
 import { AssetAnchorContext, AssetTranscriptContext } from "./asset-links";
 import { ReplyMarkdown } from "./ReplyMarkdown";
 import { CopyButton } from "./CopyButton";
+import { copySelectionAsMarkdown } from "./selectionCopy";
 import { ReplyImagesContext } from "./ReplyImage";
 import { LinkedText } from "./AssetLink";
 import { useSlot } from "../extensions/registry";
@@ -318,7 +319,7 @@ export const Reply = memo(function Reply({ text, at, images }: { text: string; a
   return (
     <AssetAnchorContext.Provider value={at}>
       <ReplyImagesContext.Provider value={images}>
-        <div className="msg assistant md">
+        <div className="msg assistant md" onCopy={copySelectionAsMarkdown}>
           <ReplyMarkdown text={text} />
           <CopyButton text={text} className="msg-copy icon-button" label={COPY_REPLY.reply} done={COPY_REPLY.replied} icon />
         </div>
