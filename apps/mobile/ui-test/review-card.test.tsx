@@ -69,6 +69,16 @@ describe("TurnReviewCard on a phone", () => {
     expect(within(row(DOOR)).getByText("Modified")).toBeTruthy();
   });
 
+  it("keeps every pending file from Keep all, and drops it once none is pending", async () => {
+    const api = fakeApi();
+    api.reviewKeep.mockResolvedValue({ review: { ...REVIEW, items: REVIEW.items.map((i) => ({ ...i, state: "kept" as const })) } });
+    card(withItem(INI, { state: "kept" }), api);
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Keep all" })));
+    expect(api.reviewKeep).toHaveBeenCalledWith("s1", "r1", [DOOR]);
+    expect(screen.queryByRole("button", { name: "Keep all" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Revert all" })).toBeTruthy();
+  });
+
   it("has no Revert all once every file is reverted", () => {
     card({ ...REVIEW, items: REVIEW.items.map((i) => ({ ...i, state: "reverted" as const })) });
     expect(screen.queryByRole("button", { name: "Revert all" })).toBeNull();
