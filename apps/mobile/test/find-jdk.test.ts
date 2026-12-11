@@ -29,9 +29,11 @@ function jdk(rel: string, version: string, javac = true): string {
 }
 
 function find(env: Record<string, string>): { code: number | null; out: string; err: string } {
-  const base: Record<string, string | undefined> = { ...process.env, JAVA_HOME: "", JAVA_HOME_17: "", ProgramFiles: path.join(root, "pf"), ProgramW6432: path.join(root, "pf"), LOCALAPPDATA: path.join(root, "local") };
-  for (const k of Object.keys(base)) if (/^(programfiles|programw6432|localappdata|java_home|java_home_17)$/i.test(k) && !(k in { JAVA_HOME: 1, JAVA_HOME_17: 1, ProgramFiles: 1, ProgramW6432: 1, LOCALAPPDATA: 1 })) delete base[k];
-  const r = spawnSync("bash", [script], { env: { ...base, ...env }, encoding: "utf-8" });
+  // The machine's own install folders and JAVA_HOME, in any casing, are replaced by the fakes.
+  const base: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(programfiles|programw6432|localappdata|java_home|java_home_17)$/i.test(k)) base[k] = v;
+  const fakes = { JAVA_HOME: "", JAVA_HOME_17: "", ProgramFiles: path.join(root, "pf"), ProgramW6432: path.join(root, "pf"), LOCALAPPDATA: path.join(root, "local") };
+  const r = spawnSync("bash", [script], { env: { ...base, ...fakes, ...env } as unknown as NodeJS.ProcessEnv, encoding: "utf-8" });
   return { code: r.status, out: r.stdout.trim(), err: r.stderr };
 }
 const same = (a: string, b: string) => expect(path.resolve(a).toLowerCase()).toBe(path.resolve(b).toLowerCase());
