@@ -44,7 +44,8 @@ export interface MachineProject {
   lastOpened: string | null;
   engine: { association: string | null; version: string | null };
   editor: { running: boolean; pids: number[] };
-  ueMcp: { setUp: boolean; bridge: { version: string; kind: "source" | "binary" | null } | null; config: boolean };
+  /** `mode` comes from ue-mcp releases that report it; older ones report `kind` alone. */
+  ueMcp: { setUp: boolean; bridge: { version: string; kind: "source" | "binary" | null; mode?: BridgeMode | null } | null; config: boolean };
   extensions: Record<string, string>;
   plugins: Array<{ name: string; version: string | null }>;
   daemon: { discovery: string; log: string; running: MachineDaemon | null };
@@ -82,6 +83,44 @@ export function engineBlocked(p: MachineProject, engines: string[] | undefined):
   if (!engines?.length || !v || engines.includes(v)) return null;
   const sorted = [...engines].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   return `Studio runs on UE ${listed(sorted)}, and ${p.name} uses ${v}. Switch its engine (right-click ${p.name}.uproject, Switch Unreal Engine Version), then Refresh.`;
+}
+
+/**
+ * How the bridge plugin is installed (ue-mcp `init --install`): prebuilt
+ * binaries, the source compiled with the project, or the binaries with the
+ * source beside them for an editor built from source.
+ */
+export type BridgeMode = "binary" | "source" | "both";
+
+/** The oldest engine ue-mcp publishes prebuilt bridge binaries for. */
+export const FIRST_BINARY_ENGINE = "5.7";
+
+export const BRIDGE_MODE_NAME: Record<BridgeMode, string> = { binary: "Binary", source: "Source", both: "Both" };
+
+/** What each mode installs, for the project's engine. */
+export function bridgeModeLine(mode: BridgeMode, engine: string | null): string {
+  if (mode === "binary") return `The prebuilt bridge for UE ${engine ?? "this engine"}.`;
+  if (mode === "source") return "The bridge source, compiled with the project's editor target.";
+  return "The prebuilt bridge with its source beside it, for rebuilding with an editor you build yourself.";
+}
+
+/** The modes a project can have: source always, binary and both on engines prebuilt binaries are published for. */
+export function bridgeModes(p: MachineProject): BridgeMode[] {
+  const v = p.engine.version;
+  return v && v.localeCompare(FIRST_BINARY_ENGINE, undefined, { numeric: true }) >= 0 ? ["binary", "source", "both"] : ["source"];
+}
+
+/** How the project's bridge is installed now, or null when it has none or ue-mcp did not say. */
+export function bridgeModeOf(p: MachineProject): BridgeMode | null {
+  const b = p.ueMcp.bridge;
+  return b ? b.mode ?? b.kind ?? null : null;
+}
+
+/** The mode Add Studio installs unless another is picked: what is installed, else binary where there is one, else source. */
+export function defaultBridgeMode(p: MachineProject): BridgeMode {
+  const modes = bridgeModes(p);
+  const now = bridgeModeOf(p);
+  return now && modes.includes(now) ? now : modes[0];
 }
 
 /** `installing`: this project's install runs; `busy`: another project's does, and installs run one at a time. `engines`: see engineBlocked. */

@@ -9,12 +9,12 @@ import type { StatusReport } from "ue-mcp/daemon";
 import { beforeLaunch, consentAskOf, readRebuild, type ConsentAsk, type ProblemCopy } from "@ue-mcp-studio/client-core";
 import type { Machine } from "./App";
 import { follow, host, type IdeInfo, type JobState } from "./native";
-import { installedKey, updatesOf, type MachineProject } from "./model";
+import { bridgeModeOf, defaultBridgeMode, installedKey, updatesOf, type BridgeMode, type MachineProject } from "./model";
 
 /** Where a project's Studio opens to run its update: Settings, General, the Updates card. */
 export const UPDATES_LOCATION = "#/settings/general";
 
-export type WorkKind = "install" | "launch" | "studio" | "start" | "stop" | "update" | "ide" | "projectfiles" | "rebuild";
+export type WorkKind = "install" | "bridge" | "launch" | "studio" | "start" | "stop" | "update" | "ide" | "projectfiles" | "rebuild";
 
 /** Open in IDE found no solution for Visual Studio: what the page can offer instead. */
 export interface NeedsFiles {
@@ -161,7 +161,7 @@ export function useWorks(): Record<string, Work> {
 }
 
 /** Whether an action that runs a job is running anywhere: installs and updates run one at a time. */
-export const installing = (all: Record<string, Work>): boolean => Object.values(all).some((w) => (w.kind === "install" || w.kind === "update") && !!w.job?.running);
+export const installing = (all: Record<string, Work>): boolean => Object.values(all).some((w) => (w.kind === "install" || w.kind === "update" || w.kind === "bridge") && !!w.job?.running);
 
 interface Health {
   editors: Array<{ name: string; connected: boolean }>;
@@ -195,7 +195,17 @@ export function projectActions(p: MachineProject, m: Machine, current: Work | nu
     return end;
   };
   return {
-    addStudio: () => runJob("install", host()?.install({ uproject: p.uproject }), "The install did not start."),
+    /** Add Studio, setting the bridge up in `bridge` mode (the project's default when not given). */
+    addStudio: (bridge: BridgeMode = defaultBridgeMode(p)) => {
+      // Named only when it differs from what ue-mcp does unasked (keep what is installed, else binary): an older ue-mcp has no --bridge.
+      const asked = bridge === (bridgeModeOf(p) ?? "binary") ? {} : { bridge };
+      return runJob("install", host()?.install({ uproject: p.uproject, ...asked }), "The install did not start.");
+    },
+    /** Reinstall the bridge in another mode: ue-mcp init --install=<mode>, with the editor closed. */
+    switchBridge: (mode: BridgeMode) => {
+      const call = host()?.bridgemode;
+      return runJob("bridge", call ? call({ uproject: p.uproject, mode }) : Promise.resolve({ ok: false, error: "This UE-MCP app is too old to switch the bridge. Update it from Settings." }), "The switch did not start.");
+    },
     openStudio: async (location?: string) => {
       set({ kind: "studio" });
       const r = await host()?.openstudio({ key: p.key, uproject: p.uproject, ...(location ? { location } : {}) });
@@ -333,6 +343,7 @@ async function watchUpdate(p: MachineProject, m: Machine): Promise<void> {
 export function workTitle(kind: WorkKind, job: JobState, name: string): string {
   const t: Record<WorkKind, [string, string, string]> = {
     install: [`Adding Studio to ${name}`, "Studio was added", "Studio was not added"],
+    bridge: [`Reinstalling the bridge plugin in ${name}`, "The bridge plugin is reinstalled", "The bridge plugin was not reinstalled"],
     update: ["Updating the bridge plugin", "The bridge plugin is updated", "The bridge plugin was not updated"],
     start: [`Starting ue-mcp for ${name}`, "ue-mcp started", "ue-mcp did not start"],
     stop: [`Stopping ue-mcp for ${name}`, "ue-mcp stopped", "ue-mcp did not stop"],
