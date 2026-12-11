@@ -77,7 +77,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { resultOf, syncOf, threadOf } from "./session-delta.js";
 import { SessionWatch } from "./session-ops.js";
-import { ClaudeLoginCheck, claudeHome, claudeLogin, refreshClaudeLogin, studioClaudeHome } from "./claude-auth.js";
+import { ClaudeLoginCheck, claudeHome, claudeLogin, loginAccount, refreshClaudeLogin, studioClaudeHome } from "./claude-auth.js";
 import { deleteTranscripts, restoreTranscripts } from "./claude-sessions.js";
 import { ChatGptAuth, ChatGptSignInFlow, chatgptModels } from "./chatgpt.js";
 import { BusyTracker } from "./busy.js";
@@ -203,8 +203,10 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
   const refreshClaude = async (): Promise<void> => {
     if (!CLAUDE_SIGN_IN_AVAILABLE) return;
     claudeCheckedAt = Date.now();
-    const before = claudeLogin()?.method ?? null;
-    if (((await refreshClaudeLogin())?.method ?? null) !== before) api.events.publish("settings.changed", {});
+    // A switch to another account on the same method changes the account Settings names, so it counts too.
+    const who = (l: ReturnType<typeof claudeLogin>) => (l ? `${l.method} ${loginAccount(l) ?? ""}` : null);
+    const before = who(claudeLogin());
+    if (who(await refreshClaudeLogin()) !== before) api.events.publish("settings.changed", {});
   };
   // Until both are read the routes cannot tell signed in from signed out: turns that start or resume wait for them, up to a limit.
   let signInsRead = false;
@@ -221,6 +223,16 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
   accountTimer.unref();
 
 
+  /** Who each sign-in is signed in as, where it says (#539). */
+  const signInAccounts = (): NonNullable<StudioSettings["signInAccounts"]> => {
+    const out: NonNullable<StudioSettings["signInAccounts"]> = {};
+    const claude = CLAUDE_SIGN_IN_AVAILABLE ? loginAccount(claudeLogin()) : null;
+    if (claude) out.claude = claude;
+    const chat = chatgpt.signedIn()?.email;
+    if (chat) out.chatgpt = chat;
+    return out;
+  };
+
   const view = (): StudioSettings => {
     const { keys, ...rest } = settings.view();
     const login = settings.accountToken() ? settings.accountLogin() ?? "your account" : null;
@@ -229,6 +241,7 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
       route: route(),
       connected: { ...signedIn(), ...keys },
       endpoints: endpoints.list().length,
+      signInAccounts: signInAccounts(),
       account: login ? { login, via: "studio", ...settings.accountProfile() } : account.registryLogin() ? { login: account.registryLogin()!.login, via: "ue-mcp-login", ...accountRoutes.registryProfile() } : null,
     };
   };

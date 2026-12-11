@@ -182,6 +182,12 @@ export interface StudioSettings {
    * an agent from before email sign-in and for a `ue-mcp login` account.
    */
   account: { login: string; via: "studio" | "ue-mcp-login"; email?: string | null; github?: string | null } | null;
+  /**
+   * Who the Claude and ChatGPT sign-ins are signed in as: the account's
+   * email, with a Claude organization's name when it is not the personal one.
+   * Absent where the sign-in did not say, and from an older agent.
+   */
+  signInAccounts?: Partial<Record<"claude" | "chatgpt", string>>;
   /** Experimental features switched on in Settings > General. Absent from an older agent: all off. */
   experiments?: StudioExperiments;
 }

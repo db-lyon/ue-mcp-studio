@@ -81,6 +81,13 @@ export const SECTION_NAMES = Object.fromEntries(SETTINGS_GROUPS.flatMap((g) => g
 const ROUTE_LABEL: Record<string, string> = { claude: "Claude sign-in", chatgpt: "ChatGPT sign-in", studio: "Studio plan", key: "key" };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** A Claude or ChatGPT sign-in's status in Models: the account it is signed in as, where the agent says (#539). */
+export function signInStatus(s: Pick<StudioSettings, "connected" | "signInAccounts">, provider: "claude" | "chatgpt"): string {
+  if (!s.connected[provider]) return "Not signed in";
+  const who = s.signInAccounts?.[provider];
+  return who ? `Signed in as ${who}` : "Signed in";
+}
+
 /** What the list reads besides the settings: the context strategy, the install check and the model catalog. */
 export interface SectionExtra {
   strategy?: string;
