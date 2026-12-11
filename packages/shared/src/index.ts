@@ -13,6 +13,7 @@ import type { CardEntry } from "@ue-mcp-studio/extension-api";
 import type { CompactionRecord, ContextUsage, SessionSpend } from "./context.js";
 import type { SessionAgent, WorkingFacts } from "./agents.js";
 import type { ReplyImageInfo } from "./files.js";
+import type { AskCard } from "./ask-user.js";
 
 /** GET /v1/ext/studio/about */
 export interface StudioAbout {
@@ -1016,6 +1017,8 @@ export interface PendingForm {
   message: string;
   fields: Record<string, FormField>;
   required: string[];
+  /** The agent's ask_user card, drawn as its questions by a client that knows it (askUserForm). */
+  ask?: AskCard;
 }
 
 /** How ue-mcp files feedback: ask first, file without asking, or keep it to review later. */

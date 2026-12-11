@@ -33,30 +33,61 @@ describe("a form card", () => {
 });
 
 describe("the agent's ask_user question", () => {
+  const opts = (...labels: string[]) => labels.map((label) => ({ label }));
   const ask = (other: boolean) => ({
-    id: "f3", sessionId: "s1", call: "ask_user", at: "", message: "Which door?",
-    fields: { choice: { type: "string" as const, title: "Choice", enum: ["Oak", "Steel", "Glass"] }, ...(other ? { other: { type: "string" as const, title: "Something else" } } : {}) },
-    required: other ? [] : ["choice"],
+    id: "f3", sessionId: "s1", call: "ask_user", at: "", message: "Which door?", fields: {}, required: [],
+    ask: { questions: [{ id: "answer", question: "Which door?", options: opts("Oak", "Steel", "Glass"), multi: false, other }], later: false },
+  });
+  const several = (later: boolean) => ({
+    id: "f4", sessionId: "s1", call: "ask_user", at: "", message: "Level", fields: {}, required: [],
+    ask: {
+      title: "Level",
+      later,
+      questions: [
+        { id: "lighting", question: "Which lighting?", options: [{ label: "Baked", description: "Lightmass, static", recommended: true }, { label: "Lumen" }], multi: false, other: false },
+        { id: "extras", question: "Which effects?", options: opts("Fog", "Bloom", "Rain"), multi: true, other: false },
+      ],
+    },
   });
 
-  it("answers with the option tapped, with no Submit", () => {
+  it("answers with the option tapped, with no Send", () => {
     render(<FormCards forms={[ask(false)]} />);
     expect(screen.getByRole("group", { name: "A question from the agent" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Submit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
     expect(screen.queryByLabelText("Your own answer")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Steel" }));
-    expect(m.answerForm).toHaveBeenCalledWith("f3", { action: "accept", content: { choice: "Steel" } });
+    expect(m.answerForm).toHaveBeenCalledWith("f3", { action: "accept", content: { answer: "Steel" } });
   });
 
   it("sends an answer in the user's own words when the question allows one, and declines", () => {
     render(<FormCards forms={[ask(true)]} />);
     fireEvent.change(screen.getByLabelText("Your own answer"), { target: { value: " a curtain " } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(m.answerForm).toHaveBeenCalledWith("f3", { action: "accept", content: { other: "a curtain" } });
+    expect(m.answerForm).toHaveBeenCalledWith("f3", { action: "accept", content: { "answer.other": "a curtain" } });
     cleanup();
     render(<FormCards forms={[ask(true)]} />);
     fireEvent.click(screen.getByRole("button", { name: "Decline" }));
     expect(m.answerForm).toHaveBeenLastCalledWith("f3", { action: "decline" });
+  });
+
+  it("shows several questions with descriptions and the recommendation, takes several choices, and sends some answers now", () => {
+    render(<FormCards forms={[several(false)]} />);
+    expect(screen.getByText("Lightmass, static")).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Baked, recommended" })).toBeTruthy();
+    const send = () => screen.getByRole("button", { name: /^Send/ }) as HTMLButtonElement;
+    expect(send().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Fog" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Rain" }));
+    expect(send().textContent).toBe("Send 1 of 2");
+    fireEvent.click(send());
+    expect(m.answerForm).toHaveBeenCalledWith("f4", { action: "accept", content: { extras: ["Fog", "Rain"] } });
+  });
+
+  it("says when the agent goes on meanwhile, and offers Dismiss", () => {
+    render(<FormCards forms={[several(true)]} />);
+    expect(screen.getByText(/Answer when you can/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(m.answerForm).toHaveBeenCalledWith("f4", { action: "decline" });
   });
 });
 
