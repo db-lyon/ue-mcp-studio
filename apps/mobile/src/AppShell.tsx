@@ -6,7 +6,7 @@
  * it. The project's Studio theme picks the app's theme.
  */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Linking, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { studioApi, viewportAllowed, type PanelLocation, type Transport } from "@ue-mcp-studio/client-core";
 import type { StudioTheme } from "@ue-mcp-studio/shared";
@@ -26,7 +26,6 @@ import { SettingsHub } from "./views/SettingsHub";
 import { ChangesScreen } from "./views/Changes";
 import { sectionOf, type SettingsSection } from "./views/settings/sections";
 import { useUpdateCount } from "./views/Updates";
-import { FeedbackDialog } from "./views/Feedback";
 import { ShortcutsDialog } from "./views/Shortcuts";
 import { VcsChip } from "./screens/git/VcsChip";
 import { EditorBanner } from "./views/EditorBanner";
@@ -146,7 +145,6 @@ function Studio({ daemon, initial, onBack, device }: { daemon: ReturnType<typeof
     if (next) setSection(next);
     setTab("Settings");
   });
-  const [feedback, setFeedback] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   // Whether PIE runs, held once for the bar's Live button and the chat. A phone is always remote, so it may watch.
   const pie = useOwnPieStatus(viewportAllowed(true));
@@ -252,12 +250,9 @@ function Studio({ daemon, initial, onBack, device }: { daemon: ReturnType<typeof
         project={{ name: exits.name, onSwitch: exits.onBack }}
       >
         <DrawerVcsChip />
-        <DrawerTool title="Feedback" label="Report a problem or suggest an idea" onPress={() => setFeedback(true)} />
-        <DrawerTool title="Docs" label="The ue-mcp documentation" onPress={() => void Linking.openURL("https://ue-mcp.com/docs/")} />
         <DrawerTool title="Shortcuts" label="The editor's and the chat's keyboard shortcuts" onPress={() => setShortcuts(true)} />
         <DrawerExits />
       </NavDrawer>
-      {feedback ? <FeedbackDialog onClose={() => setFeedback(false)} /> : null}
       {shortcuts ? <ShortcutsDialog onClose={() => setShortcuts(false)} /> : null}
     </View>
     </PieStatusContext.Provider>

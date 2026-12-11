@@ -5,6 +5,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, screen } from "@testing-library/react";
+import { Linking } from "react-native";
 import { REMOTE_CHANGE_NOTE } from "@ue-mcp-studio/client-core";
 import { SettingsScreen } from "../src/screens/settings/SettingsScreen";
 import { openFileInline } from "../src/screens/settings/NativePanel";
@@ -24,6 +25,19 @@ describe("Settings > the section list", () => {
     expect(screen.getByText("Editor connected, ue-mcp 1.4.11-beta.4")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Agents"));
     expect(onSection).toHaveBeenCalledWith("agents");
+  });
+
+  it("opens the feedback sheet over the list and the docs in the browser from the Studio group", async () => {
+    const onSection = vi.fn();
+    const browse = vi.spyOn(Linking, "openURL").mockResolvedValue(undefined as never);
+    open("settings-list", null, onSection);
+    await settled();
+    fireEvent.click(screen.getByLabelText("Docs"));
+    expect(browse).toHaveBeenCalledWith("https://ue-mcp.com/docs/");
+    fireEvent.click(screen.getByLabelText("Feedback"));
+    expect(screen.getByLabelText("Send feedback")).toBeTruthy();
+    expect(onSection).not.toHaveBeenCalled();
+    browse.mockRestore();
   });
 
   it("marks what needs attention: nothing connected", async () => {

@@ -6,9 +6,10 @@
  * bundle the app cannot draw.
  */
 import { useEffect, useState, type ReactNode } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Linking, Pressable, ScrollView, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
-import { HttpError, SECTION_NAMES, SETTINGS_GROUPS, sectionOf, sectionStatus, strategyLine, type BuiltinSection, type SectionExtra, type SettingsSection } from "@ue-mcp-studio/client-core";
+import { DOCS_URL, HttpError, SECTION_NAMES, SETTINGS_GROUPS, sectionOf, sectionStatus, strategyLine, type BuiltinSection, type SectionExtra, type SettingsLinkId, type SettingsSection } from "@ue-mcp-studio/client-core";
+import { FeedbackSheet } from "../feedback/FeedbackSheet";
 import { REMOTE_PLAN_OFFERED, remoteSurface, type StudioSettings, type StudioTheme } from "@ue-mcp-studio/shared";
 import type { DaemonState } from "../../state";
 import { Button, font, labelFont, NavBarBacking, T, useSheetInsets, useTheme } from "../../ui";
@@ -36,6 +37,11 @@ const ICONS: Record<BuiltinSection, string> = {
   remote: "M5 1.5h6v13H5zM7.3 12.5h1.4",
   experiments: "M6 1.5h4M6.5 1.5v4.5L2.6 12.8a1.2 1.2 0 0 0 1 1.7h8.8a1.2 1.2 0 0 0 1-1.7L9.5 6V1.5M4.3 10h7.4",
   diagnostics: "M1.5 8.5h3l2-5 3 9 2-4h3",
+};
+
+const LINK_ICONS: Record<SettingsLinkId, string> = {
+  feedback: "M2 3h12v8H6.5L3.5 13.5V11H2zM5 6h6M5 8.5h4",
+  docs: "M3 2h7l3 3v9H3zM10 2v3h3M5.5 8h5M5.5 10.5h5",
 };
 
 export function Icon({ d, color, size = 16 }: { d: string; color: string; size?: number }) {
@@ -101,21 +107,27 @@ export function SettingsScreen({ daemon, section, onSection, onTheme, updates = 
 function SectionList({ listed, updates, daemon, onSection }: { listed: boolean; updates: number; daemon: DaemonState; onSection: (s: SettingsSection) => void }) {
   const t = useTheme();
   const { dots, lines } = useSectionStatus(updates, daemon);
+  const [feedback, setFeedback] = useState(false);
+  // A link does something in place: the feedback sheet over Settings, or the docs in the browser.
+  const follow = (id: SettingsLinkId) => (id === "feedback" ? setFeedback(true) : void Linking.openURL(DOCS_URL));
   const groups = listed ? SETTINGS_GROUPS : SETTINGS_GROUPS.map((g) => ({ ...g, items: g.items.filter((s) => s.id !== "remote") }));
   return (
     <View accessibilityRole="menu" accessibilityLabel="Settings sections" style={{ gap: 14 }}>
       {groups.map((g) => (
         <View key={g.label} style={{ gap: 2 }}>
           <T style={[labelFont(t, t.c.dim), { paddingHorizontal: 10, paddingBottom: 4 }]}>{g.label}</T>
-          {g.items.map((s, i) => {
+          {[
+            ...g.items.map((s) => ({ id: s.id, name: s.name, icon: ICONS[s.id], dot: dots[s.id], line: dots[s.id] ?? lines[s.id] ?? s.sub, press: () => onSection(s.id) })),
+            ...(g.links ?? []).map((l) => ({ id: l.id, name: l.name, icon: LINK_ICONS[l.id], dot: undefined, line: l.sub, press: () => follow(l.id) })),
+          ].map((s, i, rows) => {
             const first = i === 0;
-            const last = i === g.items.length - 1;
+            const last = i === rows.length - 1;
             return (
               <Pressable
                 key={s.id}
                 accessibilityRole="button"
                 accessibilityLabel={s.name}
-                onPress={() => onSection(s.id)}
+                onPress={s.press}
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
@@ -133,17 +145,18 @@ function SectionList({ listed, updates, daemon, onSection }: { listed: boolean; 
                   borderBottomRightRadius: last ? t.radiusLg : 0,
                 }}
               >
-                <Icon d={ICONS[s.id]} color={t.c.dim} />
+                <Icon d={s.icon} color={t.c.dim} />
                 <View style={{ flexShrink: 1, minWidth: 0 }}>
                   <T style={[font(t, "sans", 500, 13, 1.2), { color: t.c.muted }]}>{s.name}</T>
-                  <T style={[font(t, "sans", 400, 11.5, 1.2), { color: t.c.dim, marginTop: 2 }]}>{dots[s.id] ?? lines[s.id] ?? s.sub}</T>
+                  <T style={[font(t, "sans", 400, 11.5, 1.2), { color: t.c.dim, marginTop: 2 }]}>{s.line}</T>
                 </View>
-                {dots[s.id] ? <View accessibilityLabel={dots[s.id]} style={{ marginLeft: "auto", width: 7, height: 7, borderRadius: 4, backgroundColor: t.c.warn }} /> : null}
+                {s.dot ? <View accessibilityLabel={s.dot} style={{ marginLeft: "auto", width: 7, height: 7, borderRadius: 4, backgroundColor: t.c.warn }} /> : null}
               </Pressable>
             );
           })}
         </View>
       ))}
+      {feedback ? <FeedbackSheet onClose={() => setFeedback(false)} /> : null}
     </View>
   );
 }
