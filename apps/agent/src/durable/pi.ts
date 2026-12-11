@@ -246,7 +246,9 @@ function modelFor(spec: RouteSpec): Record<string, unknown> {
     provider: spec.provider,
     ...(spec.baseUrl ? { baseUrl: spec.baseUrl } : {}),
     ...(spec.maxTokens ? { maxTokens: Math.min(spec.maxTokens, Number(known?.maxTokens ?? spec.maxTokens)) } : {}),
-    ...(spec.api === "openai-completions" ? { compat: { supportsDeveloperRole: false, supportsReasoningEffort: false } } : {}),
+    // An assistant turn holding only tool calls goes with "" rather than null: Ollama refuses null content
+    // ("invalid message content type: <nil>", #530), and the servers that take null take "" too.
+    ...(spec.api === "openai-completions" ? { compat: { supportsDeveloperRole: false, supportsReasoningEffort: false, requiresNonNullAssistantContent: true } } : {}),
   };
 }
 

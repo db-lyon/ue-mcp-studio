@@ -159,6 +159,14 @@ export class DurableTurns {
   private readonly sent = new Map<string, string>();
   /** The main agent's thinking already published as turn.thinking, per session. */
   private readonly thought = new Map<string, string>();
+  /**
+   * The main agent's answers in the reply running now: whether any said
+   * anything, and the last one's stop reason. Some models end a reply with no
+   * text and no tool call at all (a
+   * Gemini key after a tool request, a local model through Ollama: #673,
+   * #530), and the reply used to end with nothing shown.
+   */
+  private readonly lastAnswer = new Map<string, { said: boolean; stopReason: string }>();
   /** When that thinking began (ms), for how long it ran. */
   private readonly thoughtSince = new Map<string, number>();
   /** Sessions being stopped by the user: their run's end is not a reply ending. */
@@ -549,6 +557,7 @@ export class DurableTurns {
     const parent = e.parent;
     const at = new Date().toISOString();
     if (e.role === "assistant") {
+      if (!parent) this.lastAnswer.set(s.id, { said: !!(this.lastAnswer.get(s.id)?.said || e.text?.trim() || e.toolCalls?.length), stopReason: e.stopReason ?? "" });
       if (e.usage && (e.usage.input || e.usage.output)) this.h.spent(s, parent, e.usage, e.model || "", !this.ledgerMode());
       if (!parent) {
         // The thinking shown live stays in the transcript, ahead of the reply or calls it led to.
@@ -598,6 +607,7 @@ export class DurableTurns {
     if (!s || m.parent) return;
     if (m.running) {
       if (!this.h.replying.has(s.id)) {
+        this.lastAnswer.delete(s.id);
         this.h.replying.add(s.id);
         if (!this.h.active.has(s.id)) this.h.active.set(s.id, new AbortController());
         this.h.refreshFree(s);
@@ -617,7 +627,10 @@ export class DurableTurns {
     }
     if (!wasReplying && s.status !== "running" && s.status !== "waiting") return;
     const f = m.failure;
-    const error = f && f.reason !== "aborted" ? replyFailure(f.reason, f.detail) : null;
+    const last = this.lastAnswer.get(s.id);
+    this.lastAnswer.delete(s.id);
+    const empty = !f && last && !last.said ? replyFailure("empty answer", `the model ended its reply with no text and no tool call${last.stopReason ? ` (stop reason ${last.stopReason})` : ""}`) : null;
+    const error = f && f.reason !== "aborted" ? replyFailure(f.reason, f.detail) : empty;
     if (error && f && isDeclined(f.detail)) {
       // Sent again, the same conversation is declined the same way: the message that started the reply is taken out of it.
       void this.h.declined(s, f.detail ?? "").then(
