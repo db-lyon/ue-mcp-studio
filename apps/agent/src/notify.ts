@@ -23,6 +23,7 @@ import type { DaemonExtensionApi } from "ue-mcp/daemon";
 import {
   TEST_TITLE,
   applyProjectNotify,
+  approvalSummary,
   contextView,
   deliveryLine,
   deviceNotifyOf,
@@ -30,6 +31,7 @@ import {
   inputAge,
   notifyDeliveryOf,
   projectNotifyOf,
+  type ApprovalRequest,
   type ContextUsage,
   type DialogsState,
   type Notice,
@@ -50,6 +52,8 @@ export interface NotifySession {
   context?: Record<string, ContextUsage>;
   model?: string;
   error?: string | null;
+  /** The requests waiting on the owner's answer. */
+  approvals?: ApprovalRequest[];
 }
 
 export interface NotifierOptions {
@@ -172,7 +176,13 @@ export class Notifier {
         if (sessionId) this.sessionChanged(sessionId, String(d.status ?? ""));
         return;
       case "studio.approval.requested":
-        if (sessionId) this.emit("approval.waiting", sessionId, subject(this.o.session(sessionId)?.title, "A session"), "Needs your approval", { sessionId, approvalId: typeof d.approvalId === "string" ? d.approvalId : undefined });
+        if (sessionId) {
+          const s = this.o.session(sessionId);
+          const approvalId = typeof d.approvalId === "string" ? d.approvalId : undefined;
+          // What it asks, so Allow and Deny on the notification are answered knowing what they allow (#27).
+          const req = approvalId ? s?.approvals?.find((a) => a.id === approvalId) : undefined;
+          this.emit("approval.waiting", sessionId, subject(s?.title, "A session"), req ? `Needs your approval: ${approvalSummary(req)}` : "Needs your approval", { sessionId, approvalId });
+        }
         return;
       case "studio.dialog.changed":
         this.dialogs(d as unknown as DialogsState);

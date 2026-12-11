@@ -12,12 +12,12 @@ import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 import type { DaemonEvent } from "ue-mcp/daemon";
 import { createNoticeGate, latestTarget, newestEventId, noticeTag, presenceDue, pushPrefsFor, type SettingsApi } from "@ue-mcp-studio/client-core";
-import { DEFAULT_PROJECT_NOTIFY, NOTIFY_EVENT, decideNotice, inUse, noticeContent, noticeOf, testIsFor, type Notice, type NotifyDelivery, type NotifyKind, type NotifyTarget } from "@ue-mcp-studio/shared";
+import { DEFAULT_PROJECT_NOTIFY, NOTIFY_EVENT, decideNotice, inUse, noticeActions, noticeContent, noticeOf, testIsFor, type Notice, type NotifyDelivery, type NotifyKind, type NotifyTarget } from "@ue-mcp-studio/shared";
 import type { Device } from "../relay";
 import { registerPush } from "../relay";
 import { askPermission, present, prepareChannel, pushToken, permission } from "../native/notify";
 import { onLocation, viewingSession } from "../location";
-import { devicePrefsNow, loadProjectNotify, pendingLatest, projectNotifyNow, readDevicePrefs, useDevicePrefs, useProjectNotify } from "./state";
+import { devicePrefsNow, loadProjectNotify, pendingAnswers, pendingLatest, projectNotifyNow, readDevicePrefs, useDevicePrefs, useProjectNotify } from "./state";
 
 const SETTINGS_EVENT = "studio.notify.settings";
 /** A stream down this long, with the app in front, is the project going offline. */
@@ -104,7 +104,8 @@ export async function showNotice(n: Notice, device: Pick<Device, "id">, api: Set
       sound: prefs.sound,
       vibrate: prefs.vibrate,
       tag: noticeTag(n),
-      data: { deviceId: device.id, kind: n.kind, ...(n.target.sessionId ? { sessionId: n.target.sessionId } : {}), ...(n.target.runId ? { runId: n.target.runId } : {}) },
+      data: { deviceId: device.id, kind: n.kind, ...(n.target.sessionId ? { sessionId: n.target.sessionId } : {}), ...(n.target.runId ? { runId: n.target.runId } : {}), ...(n.target.approvalId ? { approvalId: n.target.approvalId } : {}) },
+      ...(noticeActions(n).length ? { actions: noticeActions(n) } : {}),
     });
     r = { ...base, shown: true, via: "phone", ok: allowed === "granted", detail: `permission ${allowed}` };
   } catch (e) {
@@ -134,7 +135,15 @@ export async function sendTestNotification(api: SettingsApi, device: Pick<Device
 /** A notice the phone makes itself (the project going offline or coming back). */
 const localNotice = (kind: NotifyKind, project: string, text: string): Notice => ({ id: `${kind}-${Date.now()}`, kind, project, at: new Date().toISOString(), title: kind === "project.offline" ? "Project went offline" : "Project came back", text, target: {} });
 
-export function useNotifications({ events, device, api, streaming, onOpen }: { events: DaemonEvent[]; device: Device; api: SettingsApi; streaming: boolean; onOpen: (t: NotifyTarget) => void }): void {
+export function useNotifications({ events, device, api, streaming, onOpen, approve }: {
+  events: DaemonEvent[];
+  device: Device;
+  api: SettingsApi;
+  streaming: boolean;
+  onOpen: (t: NotifyTarget) => void;
+  /** Answer an approval: Allow or Deny pressed on its notification (#27). */
+  approve?: (sessionId: string, approvalId: string, decision: "allow" | "deny") => Promise<unknown>;
+}): void {
   const seen = useRef<number | null>(null);
   if (seen.current === null) seen.current = events.length ? events[events.length - 1].id : 0;
   const open = useRef(onOpen);
@@ -152,6 +161,16 @@ export function useNotifications({ events, device, api, streaming, onOpen }: { e
       if (t) open.current(t);
     }, () => undefined);
   }, [api, device.id]);
+
+  // Allow or Deny pressed on an approval's notification: answered once the project's connection is up.
+  // The session is open already (the tap opened it), so an answer that fails leaves its card in view.
+  useEffect(() => {
+    if (!streaming || !approve) return;
+    const answer = pendingAnswers.get(device.id);
+    if (!answer) return;
+    pendingAnswers.delete(device.id);
+    void approve(answer.sessionId, answer.approvalId, answer.decision).catch(() => undefined);
+  }, [streaming, approve, device.id]);
 
   useEffect(() => {
     const after = seen.current ?? 0;

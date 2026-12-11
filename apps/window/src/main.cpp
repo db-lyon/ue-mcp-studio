@@ -1214,7 +1214,7 @@ void registerNotifications() {
  * forward and hands target (JSON, may be empty) to the page. Answers the
  * page's notify call: toast::answer.
  */
-std::string showToast(const std::wstring& title, const std::wstring& text, const std::string& target, const std::wstring& group) {
+std::string showToast(const std::wstring& title, const std::wstring& text, const std::string& target, const std::wstring& group, const std::vector<toast::Action>& actions = {}) {
   try {
     if (!gNotifier) gNotifier = wn::ToastNotificationManager::CreateToastNotifier(toast::kAumid);
     std::string setting;
@@ -1226,13 +1226,21 @@ std::string showToast(const std::wstring& title, const std::wstring& text, const
       // Windows has not seen Studio's id before: the first toast introduces it, with no setting to report.
     }
     winrt::Windows::Data::Xml::Dom::XmlDocument doc;
-    doc.LoadXml(toast::xml(title, text));
+    doc.LoadXml(toast::xml(title, text, actions));
     wn::ToastNotification t(doc);
     UINT id = gToastNext++;
     t.Tag(std::to_wstring(id));
     t.Group(toast::group(group));
     HWND main = gMain;
-    t.Activated([main, id](const wn::ToastNotification&, const winrt::Windows::Foundation::IInspectable&) { PostMessageW(main, kToastClicked, id, 0); });
+    // lParam: 0 for a click on the body, 1 for Allow, 2 for Deny (toast::actionOf of the button's arguments).
+    t.Activated([main, id](const wn::ToastNotification&, const winrt::Windows::Foundation::IInspectable& args) {
+      LPARAM which = 0;
+      if (auto a = args.try_as<wn::ToastActivatedEventArgs>()) {
+        const std::wstring action = toast::actionOf(std::wstring(a.Arguments()));
+        which = action == L"allow" ? 1 : action == L"deny" ? 2 : 0;
+      }
+      PostMessageW(main, kToastClicked, id, which);
+    });
     t.Failed([main, id](const wn::ToastNotification&, const wn::ToastFailedEventArgs& a) { PostMessageW(main, kToastFailed, id, static_cast<LPARAM>(a.ErrorCode().value)); });
     gNotifier.Show(t);
     gToasts[id] = Toast{t, target};
@@ -1285,6 +1293,15 @@ std::string notify(const std::string& arg) {
   const json::Value* group = v.get("group");
   std::string targetJson;
   if (target && target->isObject()) json::write(*target, targetJson, 0, false);
+  // An approval's Allow and Deny, as [{ id, label }] (ue-mcp-studio#27); toast::xml drops any other id.
+  std::vector<toast::Action> actions;
+  if (const json::Value* list = v.get("actions"); list && list->isArray()) {
+    for (const json::Value& a : *list->a) {
+      const json::Value* aid = a.get("id");
+      const json::Value* label = a.get("label");
+      if (aid && aid->isString() && label && label->isString()) actions.push_back({widen(aid->s), widen(label->s)});
+    }
+  }
   HWND fg = GetForegroundWindow();
   HWND flash = gMain;
   if (docked() && gHost && IsWindow(gHost)) flash = GetAncestor(gHost, GA_ROOTOWNER);
@@ -1293,16 +1310,22 @@ std::string notify(const std::string& arg) {
     FlashWindowEx(&fi);
   }
   std::string answer = showToast(title && title->isString() && !title->s.empty() ? widen(title->s) : std::wstring(toast::kDisplayName), widen(text->s), targetJson,
-                                 group && group->isString() ? widen(group->s) : gOpt.title);
+                                 group && group->isString() ? widen(group->s) : gOpt.title, actions);
   logLine("notification: " + answer);
   return answer;
 }
 
-/** A notification was clicked: Studio comes forward, and the page opens what it was about. */
-void notificationClicked(const std::string& target) {
-  bringToFront();
+/**
+ * A notification was clicked: Studio comes forward, and the page opens what it
+ * was about. Allow or Deny on an approval's toast stays where the user is: the
+ * page answers the request with the button's id (ue-mcp-studio#27).
+ */
+void notificationClicked(const std::string& target, const char* action) {
+  if (!action) bringToFront();
   if (gWeb && !target.empty()) {
-    gWeb->ExecuteScript(widen("window.dispatchEvent(new CustomEvent('studio-notification', { detail: " + target + " }))").c_str(), nullptr);
+    std::string detail = target;
+    if (action && detail.size() > 1 && detail.back() == '}') detail = detail.substr(0, detail.size() - 1) + (detail.size() > 2 ? ",\"action\":\"" : "\"action\":\"") + action + "\"}";
+    gWeb->ExecuteScript(widen("window.dispatchEvent(new CustomEvent('studio-notification', { detail: " + detail + " }))").c_str(), nullptr);
   }
 }
 
@@ -1869,7 +1892,7 @@ LRESULT CALLBACK mainProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
       return 0;
     case kToastClicked: {
       auto it = gToasts.find(static_cast<UINT>(wp));
-      notificationClicked(it == gToasts.end() ? std::string() : it->second.target);
+      notificationClicked(it == gToasts.end() ? std::string() : it->second.target, lp == 1 ? "allow" : lp == 2 ? "deny" : nullptr);
       return 0;
     }
     case kToastFailed:

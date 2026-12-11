@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <deque>
 #include <string>
+#include <vector>
 
 #include "json.h"
 
@@ -42,10 +43,38 @@ inline std::wstring escape(const std::wstring& s) {
   return out;
 }
 
-/** The toast: a title line and the text, as Windows' generic template lays them out. */
-inline std::wstring xml(const std::wstring& title, const std::wstring& text) {
-  return L"<toast launch=\"studio\"><visual><binding template=\"ToastGeneric\"><text>" + escape(title) + L"</text><text>" + escape(text) +
-         L"</text></binding></visual></toast>";
+/** A button on a toast: the id the click hands back (allow, deny) and its label. */
+struct Action {
+  std::wstring id;
+  std::wstring label;
+};
+
+/** Whether a button id is one the page answers: a toast never carries another. */
+inline bool knownAction(const std::wstring& id) { return id == L"allow" || id == L"deny"; }
+
+/**
+ * The toast: a title line and the text, as Windows' generic template lays them
+ * out, and the buttons (an approval's Allow and Deny, ue-mcp-studio#27). A
+ * button's arguments are "action:<id>"; a click on the body is "studio".
+ */
+inline std::wstring xml(const std::wstring& title, const std::wstring& text, const std::vector<Action>& actions = {}) {
+  std::wstring out = L"<toast launch=\"studio\"><visual><binding template=\"ToastGeneric\"><text>" + escape(title) + L"</text><text>" + escape(text) +
+                     L"</text></binding></visual>";
+  std::wstring buttons;
+  for (const Action& a : actions) {
+    if (!knownAction(a.id) || a.label.empty()) continue;
+    buttons += L"<action content=\"" + escape(a.label) + L"\" arguments=\"action:" + a.id + L"\" activationType=\"foreground\"/>";
+  }
+  if (!buttons.empty()) out += L"<actions>" + buttons + L"</actions>";
+  return out + L"</toast>";
+}
+
+/** The button a toast's activation arguments name ("action:allow" gives allow), or empty for a click on the body. */
+inline std::wstring actionOf(const std::wstring& arguments) {
+  const std::wstring prefix = L"action:";
+  if (arguments.rfind(prefix, 0) != 0) return {};
+  std::wstring id = arguments.substr(prefix.size());
+  return knownAction(id) ? id : std::wstring();
 }
 
 /** A toast group: the project's name, cut to what Windows takes (64 characters). */

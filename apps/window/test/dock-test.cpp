@@ -655,6 +655,17 @@ int main() {
     CHECK(toast::escape(std::wstring(L"a") + wchar_t(1) + L"b\nc") == L"a b\nc");
   });
 
+  test("an approval's toast carries Allow and Deny, and only those (ue-mcp-studio#27)", [] {
+    CHECK(toast::xml(L"Vale: Fix", L"Needs your approval", {{L"allow", L"Allow"}, {L"deny", L"Deny"}, {L"rm", L"Delete all"}}) ==
+          L"<toast launch=\"studio\"><visual><binding template=\"ToastGeneric\"><text>Vale: Fix</text><text>Needs your approval</text></binding></visual>"
+          L"<actions><action content=\"Allow\" arguments=\"action:allow\" activationType=\"foreground\"/>"
+          L"<action content=\"Deny\" arguments=\"action:deny\" activationType=\"foreground\"/></actions></toast>");
+    CHECK(toast::actionOf(L"action:allow") == L"allow");
+    CHECK(toast::actionOf(L"action:deny") == L"deny");
+    CHECK(toast::actionOf(L"action:rm").empty());
+    CHECK(toast::actionOf(L"studio").empty());
+  });
+
   test("a toast's group is the project, cut to 64 characters", [] {
     CHECK(toast::group(L"") == L"studio");
     CHECK(toast::group(L"Vale") == L"Vale");

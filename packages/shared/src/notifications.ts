@@ -246,6 +246,50 @@ export function noticeOf(data: unknown): Notice | null {
   };
 }
 
+/** The answers a notification can carry as buttons (#27). */
+export type NoticeAction = "allow" | "deny";
+
+/** Allow and Deny on an approval's notice, which names the session and the request; nothing on any other. */
+export const noticeActions = (n: Pick<Notice, "kind" | "target">): NoticeAction[] =>
+  n.kind === "approval.waiting" && n.target.sessionId && n.target.approvalId ? ["allow", "deny"] : [];
+
+export const NOTICE_ACTION_LABEL: Record<NoticeAction, string> = { allow: "Allow", deny: "Deny" };
+
+export const isNoticeAction = (v: unknown): v is NoticeAction => v === "allow" || v === "deny";
+
+/** What a request asks, in a few words for a notification: "Run npm test", "Edit Door.cpp", "asset.delete /Game/BP_Door". */
+export function approvalSummary(a: {
+  tool: string;
+  command?: string;
+  path?: string;
+  creates?: boolean;
+  operation?: string;
+  call?: { category: string; method: string; args: Record<string, unknown> };
+}): string {
+  const clip = (s: string, n = 80) => {
+    const one = s.replace(/\s+/g, " ").trim();
+    return one.length > n ? `${one.slice(0, n - 1)}…` : one;
+  };
+  const base = (p: string) => p.replace(/\\/g, "/").split("/").pop() ?? p;
+  switch (a.tool) {
+    case "shell":
+      return a.command ? `Run ${clip(a.command)}` : "Run a command";
+    case "write_file":
+      return a.path ? `${a.creates ? "Create" : "Overwrite"} ${base(a.path)}` : "Write a file";
+    case "edit_file":
+      return a.path ? `Edit ${base(a.path)}` : "Edit a file";
+    case "editor_restart":
+      return a.operation === "stop" ? "Stop the editor" : a.operation === "start" ? "Start the editor" : a.operation === "rebuild" ? "Rebuild and restart the editor" : "Restart the editor";
+    case "ue_mcp": {
+      if (!a.call) return "A ue-mcp action that deletes or overwrites";
+      const target = Object.values(a.call.args ?? {}).find((v): v is string => typeof v === "string" && v.startsWith("/"));
+      return clip(`${a.call.category}.${a.call.method}${target ? ` ${target}` : ""}`);
+    }
+    default:
+      return a.tool;
+  }
+}
+
 /** Whether a test notice is for this device: its presence id, or its class. */
 export const testIsFor = (test: { device: string }, presenceId: string, device: NotifyDevice): boolean => test.device === presenceId || test.device === device;
 

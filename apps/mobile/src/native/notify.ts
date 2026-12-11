@@ -6,16 +6,12 @@
 import { Linking, Platform } from "react-native";
 import * as Application from "expo-application";
 import * as Notifications from "expo-notifications";
-import type { NotifySound, NotifyVibrate } from "@ue-mcp-studio/shared";
+import { NOTICE_ACTION_LABEL, type NoticeAction, type NotifySound, type NotifyVibrate } from "@ue-mcp-studio/shared";
 import { notifyChannel } from "@ue-mcp-studio/client-core";
 
-/** What a notification carries for its tap: the project, and the session (when the app showed it itself). */
-export interface NotifyData {
-  deviceId: string;
-  kind: string;
-  sessionId?: string;
-  runId?: string;
-}
+import { tapOf, type NotifyData } from "./notify-tap";
+
+export type { NotifyData };
 
 export interface NotifyRequest {
   title: string;
@@ -24,6 +20,24 @@ export interface NotifyRequest {
   vibrate: NotifyVibrate;
   tag: string;
   data: NotifyData;
+  /** Allow and Deny under the notification: an approval's (#27). */
+  actions?: NoticeAction[];
+}
+
+/** The category an approval's notification uses, which carries its Allow and Deny. */
+export const APPROVAL_CATEGORY = "studio-approval";
+let category: Promise<unknown> | null = null;
+
+/**
+ * Allow and Deny open the app, which answers through the project's
+ * connection: the phone reaches the computer only through the relay, while
+ * the app runs.
+ */
+function approvalCategory(): Promise<unknown> {
+  return (category ??= Notifications.setNotificationCategoryAsync(
+    APPROVAL_CATEGORY,
+    (["allow", "deny"] as const).map((id) => ({ identifier: id, buttonTitle: NOTICE_ACTION_LABEL[id], options: { opensAppToForeground: true, ...(id === "deny" ? { isDestructive: true } : {}) } })),
+  ).catch(() => (category = null)));
 }
 
 // Shown while the app is in front too: the caller already decided whether it should be.
@@ -86,31 +100,21 @@ export async function askPermission(): Promise<NotifyPermission> {
 /** Show one now. */
 export async function present(r: NotifyRequest): Promise<void> {
   const channelId = await channel(r.sound, r.vibrate).catch(() => undefined);
+  const buttons = !!r.actions?.length && !!(await approvalCategory());
   await Notifications.scheduleNotificationAsync({
     identifier: r.tag,
-    content: { title: r.title, body: r.body, data: r.data as unknown as Record<string, unknown>, sound: r.sound !== "none" },
+    content: { title: r.title, body: r.body, data: r.data as unknown as Record<string, unknown>, sound: r.sound !== "none", ...(buttons ? { categoryIdentifier: APPROVAL_CATEGORY } : {}) },
     trigger: channelId ? { channelId } : null,
   });
 }
 
-const dataOf = (raw: unknown): NotifyData | null => {
-  const d = (raw ?? {}) as Record<string, unknown>;
-  if (typeof d.deviceId !== "string") return null;
-  return {
-    deviceId: d.deviceId,
-    kind: typeof d.kind === "string" ? d.kind : "",
-    ...(typeof d.sessionId === "string" ? { sessionId: d.sessionId } : {}),
-    ...(typeof d.runId === "string" ? { runId: d.runId } : {}),
-  };
-};
-
 /** Taps, including the one that opened the app. Returns the unsubscribe. */
 export function onTap(cb: (d: NotifyData) => void): () => void {
   const last = Notifications.getLastNotificationResponse?.();
-  const first = last ? dataOf(last.notification.request.content.data) : null;
+  const first = last ? tapOf(last) : null;
   if (first) setTimeout(() => cb(first), 0);
   const sub = Notifications.addNotificationResponseReceivedListener((r) => {
-    const d = dataOf(r.notification.request.content.data);
+    const d = tapOf(r);
     if (d) cb(d);
   });
   return () => sub.remove();

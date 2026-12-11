@@ -4,15 +4,12 @@
  * browser's notification when it allows one. A tap is dispatched back the way
  * the native listener would.
  */
-import type { NotifySound, NotifyVibrate } from "@ue-mcp-studio/shared";
+import type { NoticeAction, NotifySound, NotifyVibrate } from "@ue-mcp-studio/shared";
 import { notifyChannel } from "@ue-mcp-studio/client-core";
 
-export interface NotifyData {
-  deviceId: string;
-  kind: string;
-  sessionId?: string;
-  runId?: string;
-}
+import type { NotifyData } from "./notify-tap";
+
+export type { NotifyData };
 
 export interface NotifyRequest {
   title: string;
@@ -21,6 +18,7 @@ export interface NotifyRequest {
   vibrate: NotifyVibrate;
   tag: string;
   data: NotifyData;
+  actions?: NoticeAction[];
 }
 
 export type NotifyPermission = "granted" | "denied" | "undetermined";

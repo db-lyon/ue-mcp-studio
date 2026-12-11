@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PROJECT_NOTIFY, applyProjectNotify, type Notice, type ProjectNotifyPrefs } from "@ue-mcp-studio/shared";
+import { DEFAULT_PROJECT_NOTIFY, applyProjectNotify, approvalSummary, noticeActions, type Notice, type ProjectNotifyPrefs } from "@ue-mcp-studio/shared";
 import { Notifier, NotifyPrefsStore, PRESENCE_TTL_MS, registerNotifications, type NotifySession } from "../src/notify.js";
 
 function setup(sessions: Record<string, NotifySession> = {}, prefs: ProjectNotifyPrefs = DEFAULT_PROJECT_NOTIFY) {
@@ -23,6 +23,16 @@ function setup(sessions: Record<string, NotifySession> = {}, prefs: ProjectNotif
 
 const session = (over: Partial<NotifySession> = {}): NotifySession => ({ title: "Fix the door", transcript: [], ...over });
 
+describe("approvalSummary (#27)", () => {
+  it("names each kind of request in a few words", () => {
+    expect(approvalSummary({ tool: "edit_file", path: "C:\\Vale\\Source\\Door.cpp" })).toBe("Edit Door.cpp");
+    expect(approvalSummary({ tool: "write_file", path: "/p/New.md", creates: true })).toBe("Create New.md");
+    expect(approvalSummary({ tool: "editor_restart", operation: "rebuild" })).toBe("Rebuild and restart the editor");
+    expect(approvalSummary({ tool: "ue_mcp", call: { category: "asset", method: "delete", args: { assetPath: "/Game/BP_Door" } } })).toBe("asset.delete /Game/BP_Door");
+    expect(approvalSummary({ tool: "shell", command: "x".repeat(200) })).toHaveLength(84);
+  });
+});
+
 describe("Notifier", () => {
   it("a turn that ends idle is turn.finished: the session, ready for review, and no excerpt of the reply", () => {
     const { ev, published } = setup({ s1: session({ transcript: [{ kind: "assistant", text: "Next is [#95](https://git.example/95), then **#102**.", at: "x" }] }) });
@@ -30,6 +40,18 @@ describe("Notifier", () => {
     ev("session.changed", { sessionId: "s1", status: "idle" });
     expect(published).toHaveLength(1);
     expect(published[0]).toMatchObject({ kind: "turn.finished", project: "Vale", sessionId: "s1", sessionTitle: "Fix the door", title: "Fix the door", text: "Ready for your review", target: { sessionId: "s1" } });
+  });
+
+  it("an approval's notice says what it asks and offers Allow and Deny (#27)", () => {
+    const approvals = [{ id: "a1", toolUseId: "t1", tool: "shell" as const, parent: null, command: "npm run build", at: "x" }];
+    const { ev, published } = setup({ s1: session({ approvals }) });
+    ev("approval.requested", { sessionId: "s1", approvalId: "a1", tool: "shell" });
+    expect(published[0]).toMatchObject({ kind: "approval.waiting", text: "Needs your approval: Run npm run build", target: { sessionId: "s1", approvalId: "a1" } });
+    expect(noticeActions(published[0])).toEqual(["allow", "deny"]);
+    // Gone before the event was read: the plain line, still with the buttons the target allows.
+    ev("approval.requested", { sessionId: "s1", approvalId: "a2", tool: "shell" });
+    expect(published[1].text).toBe("Needs your approval");
+    expect(noticeActions({ kind: "turn.finished", target: { sessionId: "s1" } })).toEqual([]);
   });
 
   it("an idle session that was never running does not notify", () => {

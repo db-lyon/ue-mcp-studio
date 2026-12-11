@@ -11,6 +11,7 @@ import { SettingsScreen } from "../src/screens/settings/SettingsScreen";
 import { SessionRow } from "../src/chat/SessionRow";
 import { DEVICE_PREFS_KEY, loadProjectNotify, resetNotifyState } from "../src/notifications/state";
 import { ensurePermission, noteInput, phoneInUse, resetPhoneNotifyState, showNotice } from "../src/notifications/useNotifications";
+import { tapOf } from "../src/native/notify-tap";
 import { store } from "./mocks/secure-store";
 import { renderArea, settled } from "./area-b";
 import { AppState } from "react-native";
@@ -103,6 +104,21 @@ describe("one notice on the phone", () => {
     expect(g.__studioNotifications).toEqual([
       { title: "StudioE2E: Fix the door", body: "Ready for your review", sound: "soft", vibrate: "short", tag: "uemcp:turn.finished:StudioE2E", data: { deviceId: "dev1", kind: "turn.finished", sessionId: "s1" } },
     ]);
+  });
+
+  it("puts Allow and Deny on an approval's notification, with the request it answers (#27)", async () => {
+    prefs({});
+    const api = fakeApi();
+    await loadProjectNotify(api);
+    await act(() => showNotice({ ...notice, id: "n9", kind: "approval.waiting", text: "Needs your approval: Run npm test", target: { sessionId: "s1", approvalId: "a1" } }, device, api));
+    expect(g.__studioNotifications?.[0]).toMatchObject({ body: "Needs your approval: Run npm test", actions: ["allow", "deny"], data: { sessionId: "s1", approvalId: "a1" } });
+  });
+
+  it("reads Allow or Deny off a notification response, and only on an approval's (#27)", () => {
+    const content = (data: Record<string, unknown>) => ({ notification: { request: { content: { data } } } });
+    expect(tapOf({ actionIdentifier: "allow", ...content({ deviceId: "d", kind: "approval.waiting", sessionId: "s1", approvalId: "a1" }) })).toEqual({ deviceId: "d", kind: "approval.waiting", sessionId: "s1", approvalId: "a1", action: "allow" });
+    expect(tapOf({ actionIdentifier: "expo.modules.notifications.actions.DEFAULT", ...content({ deviceId: "d", kind: "approval.waiting", sessionId: "s1", approvalId: "a1" }) })?.action).toBeUndefined();
+    expect(tapOf({ actionIdentifier: "deny", ...content({ deviceId: "d", kind: "turn.finished", sessionId: "s1" }) })?.action).toBeUndefined();
   });
 
   it("shows only the event and project when details are hidden", async () => {
