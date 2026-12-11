@@ -1,7 +1,7 @@
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
-import { callInsideProject, commandInsideProject, insideProject } from "../src/project-scope.js";
+import { callInsideProject, callOutsideReason, commandInsideProject, insideProject } from "../src/project-scope.js";
 
 const root = path.join(os.tmpdir(), "Proj");
 const outside = path.join(os.tmpdir(), "Other");
@@ -26,7 +26,7 @@ describe("commandInsideProject", () => {
   });
   it("asks about absolute paths elsewhere, climbing out, the home folder and paths known only at run time", () => {
     expect(inside(`rm -rf "${outside}"`)).toBe(false);
-    expect(inside("cat ../secrets.txt")).toBe(false);
+    expect(inside("cp ../secrets.txt .")).toBe(false);
     expect(inside("rm -rf /")).toBe(false);
     expect(inside("ls ~/Documents")).toBe(false);
     expect(inside("cd")).toBe(false);
@@ -36,6 +36,51 @@ describe("commandInsideProject", () => {
     expect(inside("del %USERPROFILE%/x")).toBe(false);
     expect(inside("rm -rf $(pwd)/..")).toBe(false);
     expect(inside(String.raw`dir \\server\share`)).toBe(false);
+  });
+});
+
+describe("commandInsideProject: what a command can reach (#674, #554)", () => {
+  const inside = (c: string) => commandInsideProject(root, c);
+  const drive = root.slice(0, 1).toLowerCase();
+  it("asks about a Git Bash path or a redirect outside the project", () => {
+    expect(inside(`mkdir -p /${drive}/ss_test && echo x > /${drive}/ss_test/a.txt`)).toBe(false);
+    expect(inside(`echo x > "${path.join(outside, "a.txt")}"`)).toBe(false);
+    expect(inside(`echo x >> /${drive}/ss_test/a.txt`)).toBe(false);
+  });
+  it("asks about any command that runs an interpreter, a shell or a script, whatever it names", () => {
+    expect(inside(`python -c "open('C:/ss_test/a.txt','w').write('x')"`)).toBe(false);
+    expect(inside(`python -c "import os; open(os.path.join('C:', 'x'),'w')"`)).toBe(false);
+    expect(inside("python3 Tools/gen.py")).toBe(false);
+    expect(inside("node -e \"require('fs').writeFileSync('x','y')\"")).toBe(false);
+    expect(inside("powershell -Command Set-Content x y")).toBe(false);
+    expect(inside("cmd /c echo hi")).toBe(false);
+    expect(inside("bash -c 'echo hi'")).toBe(false);
+    expect(inside("./Scripts/setup.sh")).toBe(false);
+    expect(inside("git status && FOO=1 /usr/bin/env python x.py")).toBe(false);
+    expect(inside("ls | xargs rm")).toBe(false);
+  });
+  it("lets a command that only reads look outside the project, unless its output goes there", () => {
+    expect(inside(`grep -rn FVector "${path.join(outside, "Engine", "Source")}"`)).toBe(true);
+    expect(inside(`ls "${outside}" 2>&1 | head -5`)).toBe(true);
+    expect(inside(`find "${outside}" -name "*.h"`)).toBe(true);
+    expect(inside(`find "${outside}" -name "*.h" -delete`)).toBe(false);
+    expect(inside(`cat "${path.join(outside, "a")}" > "${path.join(outside, "b")}"`)).toBe(false);
+    expect(inside(`cat "${path.join(outside, "a")}" | tee "${path.join(outside, "b")}"`)).toBe(false);
+    expect(inside(`cd "${outside}" && rm x`)).toBe(false);
+  });
+  it("reads a quoted path with spaces as one path", () => {
+    const spaced = path.join(root, "My Folder", "a.txt");
+    expect(inside(`rm "${spaced}"`)).toBe(true);
+  });
+});
+
+describe("callOutsideReason", () => {
+  it("says why a call asks, and nothing for one that stays inside", () => {
+    expect(callOutsideReason(root, "shell", { command: "git status" })).toBeNull();
+    expect(callOutsideReason(root, "shell", { command: "python x.py" })).toMatch(/^runs python/);
+    expect(callOutsideReason(root, "shell", { command: `rm -rf "${outside}"` })).toMatch(/outside the project$/);
+    expect(callOutsideReason(root, "write_file", { path: "../a.txt" })).toBe("changes a file outside the project");
+    expect(callOutsideReason(root, "ue_mcp", { action: "call", category: "editor", method: "execute_python" })).toMatch(/editor/);
   });
 });
 

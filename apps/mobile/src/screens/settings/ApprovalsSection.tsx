@@ -17,8 +17,8 @@ import { useSettingsApi } from "./hooks";
 const RULES: ReadonlyArray<{ id: ApprovalRule; name: string }> = [{ id: "ask", name: "Ask" }, { id: "allow", name: "Allow" }];
 const SCOPED_RULES: ReadonlyArray<{ id: ApprovalRule; name: string }> = [
   { id: "ask", name: "Ask" },
-  { id: "project", name: "In project" },
-  { id: "allow", name: "Anywhere" },
+  { id: "project", name: "Allow in project" },
+  { id: "allow", name: "Allow anywhere" },
 ];
 
 const DIALOG_MODES: { id: DialogMode; name: string; about: string }[] = [

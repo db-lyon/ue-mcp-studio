@@ -36,6 +36,9 @@ export const APPROVAL_KIND: Record<ApprovalRequest["tool"], string> = {
   ue_mcp: "ue-mcp actions that delete or overwrite",
 };
 
+/** Why a call asks under "Allow in project", for the card. */
+export const outsideLine = (outside: string): string => `Asking because it ${outside}.`;
+
 /** An editor operation's card body: what it does, and that a close shows the editor's save prompt first. */
 export function restartLine(operation: ApprovalRequest["operation"]): string {
   return `${RESTART_OPERATION[operation ?? "restart"]}.${operation === "start" ? "" : " Unsaved work gets the editor's save prompt first."}`;

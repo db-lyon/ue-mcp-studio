@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ApprovalDecision, ApprovalRequest } from "@ue-mcp-studio/shared";
 import { api } from "../api";
-import { APPROVAL_KIND, approvalTitle, restartLine } from "@ue-mcp-studio/client-core";
+import { APPROVAL_KIND, approvalTitle, outsideLine, restartLine } from "@ue-mcp-studio/client-core";
 import { DiffView } from "./Diff";
 
 /** The calls waiting for the user, oldest first, each with its own buttons. */
@@ -56,6 +56,7 @@ export function ApprovalCard({ sessionId, approval: a }: { sessionId: string; ap
           <DiffView lines={a.diff ?? []} label={`Changes to ${a.path}`} />
         </>
       )}
+      {a.outside && <div className="dim small">{outsideLine(a.outside)}</div>}
       {error && <div className="banner bad">{error}</div>}
       <div className="row approval-actions">
         <button className="primary" disabled={sent !== null} onClick={() => answer("allow")}>Allow</button>
