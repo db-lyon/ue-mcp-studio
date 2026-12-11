@@ -22,7 +22,7 @@ const NAMES: Array<keyof StudioApi> = [
   "resolveAssets", "reportAssetMiss", "openAsset", "readFile",
 ];
 /** The editor and flow routes. */
-const EDITOR_NAMES: Array<keyof StudioApi> = ["daemonHealth", "busy", "stopBusy", "editor", "denyDisruption", "approveDisruption", "disruptions", "updateHold", "flows", "planFlow", "flow"];
+const EDITOR_NAMES: Array<keyof StudioApi> = ["daemonHealth", "busy", "stopBusy", "editorLog", "editor", "denyDisruption", "approveDisruption", "disruptions", "updateHold", "flows", "planFlow", "flow"];
 /** The form, lease and asset routes. */
 const PLAYTEST_NAMES: Array<keyof StudioApi> = [
   "forms", "answerForm", "hubLease", "hubRelease", "resolveAssets", "reportAssetMiss", "openAsset",

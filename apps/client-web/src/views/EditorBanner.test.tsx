@@ -112,6 +112,22 @@ describe("the editor banner", () => {
     expect(screen.queryByText("Editor not connected")).toBeNull();
   });
 
+  it("opens the editor's log under a start, loading until it is read (#549)", async () => {
+    const now = Date.now();
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(
+      url.endsWith("/editor/log")
+        ? { path: "C:/P/Saved/Logs/P.log", lines: ["LogInit: Display: Engine is initialized.", "LogShaders: Compiling 12 shaders"], modifiedAt: new Date(now).toISOString() }
+        : { now, calls: [], operation: { op: "start", step: "connect", startedAt: now - 245_000, stepStartedAt: now - 5_000 } },
+    ))));
+    render(<EditorBanner daemon={daemon(false)} compact />);
+    fireEvent.click(await screen.findByRole("button", { name: /Starting/ }));
+    const toggle = screen.getByRole("button", { name: "Log" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(screen.getByText("Loading")).toBeTruthy();
+    expect((await screen.findByLabelText("Editor log")).textContent).toBe("LogInit: Display: Engine is initialized.\nLogShaders: Compiling 12 shaders");
+  });
+
   it("folds into a chip that opens the banner and its Start, at phone width", async () => {
     const posted = stubFetch({ now: Date.now(), calls: [] });
     render(<EditorBanner daemon={daemon(false)} compact />);

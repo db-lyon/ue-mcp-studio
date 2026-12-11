@@ -69,6 +69,19 @@ describe("EditorChip", () => {
     expect(screen.queryByText("Start")).toBeNull();
   });
 
+  it("opens the editor's log under a start, loading until it is read (#549)", async () => {
+    const a = api({ operation: { op: "start", step: "connect", startedAt: Date.now() - 245_000, stepStartedAt: Date.now() } }, false);
+    let answer: (v: unknown) => void = () => undefined;
+    a.editorLog.mockReturnValue(new Promise((r) => (answer = r)));
+    renderInProject(<EditorChip />, a);
+    await settle();
+    fireEvent.click(screen.getByTestId("editor-chip"));
+    fireEvent.click(screen.getByRole("button", { name: "Log" }));
+    expect(screen.getByText("Loading")).toBeTruthy();
+    await act(async () => answer({ path: "C:/P/Saved/Logs/P.log", lines: ["LogInit: Display: Engine is initialized.", "LogShaders: Compiling 12 shaders"], modifiedAt: null }));
+    expect(screen.getByLabelText("Editor log").textContent).toBe("LogInit: Display: Engine is initialized.\nLogShaders: Compiling 12 shaders");
+  });
+
   it("stops Studio's busy call and says how many more wait", async () => {
     const a = api({ calls: [call(1), call(2, { category: "level", action: "spawn_actor" })] });
     a.stopBusy.mockResolvedValue({ stopped: ["1"] });

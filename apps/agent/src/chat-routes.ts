@@ -89,6 +89,7 @@ import type { Presence } from "./notify.js";
 import { registerReview } from "./review.js";
 import { registerAgentSettings } from "./agent-settings.js";
 import { daemonWindowHost, registerWindowRoutes } from "./window-routes.js";
+import { editorLogTail } from "./editor-log.js";
 import { projectName } from "./window.js";
 import { registerQuickRoute } from "./quick.js";
 import { AssetResolver, editorBusy, missLine, openAsset, traceName } from "./asset-links.js";
@@ -1096,6 +1097,7 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
     },
   });
 
+  api.route("GET", "/editor/log", () => ({ body: editorLogTail(api.projectDir) }));
   if (packageDir) registerWindowRoutes(api, { busy, stopSession: (id) => runner.stop(id), window: () => daemonWindowHost(api, packageDir, agentVersion) });
 
   const notifications = registerNotifications(api, {
