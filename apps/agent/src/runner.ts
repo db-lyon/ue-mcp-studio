@@ -57,7 +57,7 @@ import { AGENT_TOOL } from "./tools.js";
 import { AGENT_STOPPED, SUBAGENT_TOOLS, fromAgent, isFromAgent, isSubagentTool, runSubagentTool } from "./subagent-tools.js";
 import { NoticeLimit, USER_TOOLS, describeAnswers, isUserTool, runUserTool } from "./user-tools.js";
 import type { ElicitResult, FormBroker } from "./forms.js";
-import { SKILL_TOOL, agentTool, skillResult, skillsSection, type NativeHelper, type NativeRun } from "./native-runtime.js";
+import { FILES_ONLY_TOOLS, SKILL_TOOL, agentTool, skillResult, skillsSection, type NativeHelper, type NativeRun, type StudioToolName } from "./native-runtime.js";
 import { DurableTurns } from "./durable/runtime.js";
 import type { HarnessClientOptions } from "./durable/client.js";
 import { CONSENT_FEATURE, ConsentParticipants, SESSION_FEATURE, disruptiveCallOf, gateCall, participantId, participantLabel, steerText, withParams, type ConsentLedger, type DisruptionView } from "./consent.js";
@@ -189,6 +189,28 @@ export const backgroundReport = (description: string, callId: string, r: AgentRe
   `The subagent "${description}" (agent call ${callId}), which kept working in the background, has ended. `
   + `${r.stopped ? (r.text === AGENT_STOPPED ? "You stopped it before it finished." : "The user stopped it before it finished.") : r.isError ? "It failed." : "It finished."} Its report:\n${r.text}`;
 
+/** What one agent call asks for beyond its helper (#678): the model it named, on that model's route, and the tools its scope leaves. */
+interface SpawnOptions {
+  run: NonNullable<NativeHelper["run"]> | null;
+  /** Studio's tools the subagent may use; null for all. */
+  allowed: ReadonlySet<StudioToolName> | null;
+}
+const NO_SPAWN: SpawnOptions = { run: null, allowed: null };
+
+/** The subagent prompt's line for a scope with no editor tool, so it says so instead of looking for one. */
+const filesOnlyLine = (allowed: ReadonlySet<StudioToolName> | null): string | null =>
+  allowed && !allowed.has("ue_mcp")
+    ? "You have no editor tools for this task: work on the project's files only, and leave anything that needs the running editor to the agent that started you, saying so in your report."
+    : null;
+
+/** The tools a subagent may use under both its helper file and its call's scope; null for all. */
+export function allowedTools(helper: NativeHelper | null, spawn: SpawnOptions): ReadonlySet<StudioToolName> | null {
+  const a = helper?.allowed ?? null;
+  const b = spawn.allowed;
+  if (!a || !b) return a ?? b;
+  return new Set([...a].filter((t) => b.has(t)));
+}
+
 /**
  * One subagent the session runs, on any route: started by the main agent's
  * agent call, or by the user from the chat (assigned). Its conversation runs
@@ -291,6 +313,11 @@ export interface RunnerOptions {
    * whose file names its own model keeps it.
    */
   workerRun?: (s: StoredSession) => NonNullable<NativeHelper["run"]> | null;
+  /**
+   * Any model's run on its own route, for a model the agent names in one agent call from the user's list (#678);
+   * null when no sign-in or key here runs it.
+   */
+  modelRun?: (s: StoredSession, choice: UsageSettings["workerChoices"][number]) => NonNullable<NativeHelper["run"]> | null;
   /**
    * The model is reached through the Claude sign-in's runtime (subscription.ts)
    * rather than a provider's API: each conversation step, the main agent's
@@ -972,8 +999,35 @@ export class AgentRunner {
    * Studio's worker nor the project's helpers run.
    */
   private agentDefinition(s: StoredSession): Anthropic.Beta.BetaToolUnion | null {
-    if (this.usage().subagents === "off") return null;
-    return agentTool(AGENT_TOOL, (this.native(s)?.helpers ?? []).map((h) => ({ name: h.name, description: h.description })));
+    const u = this.usage();
+    if (u.subagents === "off") return null;
+    return agentTool(AGENT_TOOL, (this.native(s)?.helpers ?? []).map((h) => ({ name: h.name, description: h.description })), {
+      models: u.workerChoices.filter((c) => this.o.modelRun?.(s, c)).map((c) => c.model),
+      scope: u.workerScope,
+    });
+  }
+
+  /**
+   * What one agent call asks for beyond its helper (#678): a model from the
+   * user's list, run on that model's own route, and the files-only scope, which
+   * the user's setting makes every subagent's. A string says why the call is
+   * refused. Every route reads it here, so a spawn means the same on each.
+   */
+  private spawnOptions(s: StoredSession, input: Record<string, unknown>): SpawnOptions | string {
+    const u = this.usage();
+    let run: NonNullable<NativeHelper["run"]> | null = null;
+    if (input.model !== undefined && input.model !== null && input.model !== "") {
+      const choice = u.workerChoices.find((c) => c.model === input.model);
+      if (!choice) {
+        const names = u.workerChoices.map((c) => c.model).join(", ");
+        return `${String(input.model)} is not one of the models the user lets subagents run on${names ? ` (${names})` : ""}. Leave model out for the worker model, or ask the user to add it in Settings > Agents > Worker.`;
+      }
+      run = this.o.modelRun?.(s, choice) ?? null;
+      if (!run) return `${choice.model} has no sign-in or API key connected, so no subagent can run on it. Leave model out for the worker model, or ask the user to connect it in Settings > Models.`;
+    }
+    if (input.scope !== undefined && input.scope !== "full" && input.scope !== "files") return "scope must be full or files";
+    const filesOnly = u.workerScope === "files" || input.scope === "files";
+    return { run, allowed: filesOnly ? FILES_ONLY_TOOLS : null };
   }
 
   /** What Studio adds to the SDK's prompt from the project's files: nothing when the SDK reads them itself. */
@@ -1025,8 +1079,20 @@ export class AgentRunner {
   }
 
   /** Where a subagent runs when not on the session's route: its helper file's model, else a Worker of another vendor. */
-  private subagentRun(s: StoredSession, helper: NativeHelper | null): NonNullable<NativeHelper["run"]> | null {
-    return helper?.run ?? this.o.workerRun?.(s) ?? null;
+  /** A subagent's work tools: all of them, or those its helper file and scope allow, where ue_mcp stands for every projected editor tool. */
+  private subagentTools(surf: ReturnType<AgentRunner["surface"]>, allowed: ReadonlySet<StudioToolName> | null): Anthropic.Beta.BetaToolUnion[] {
+    const tools = this.workTools(surf);
+    if (!allowed) return tools;
+    const projected = new Set(surf.projected.map((p) => p.name));
+    return tools.filter((t) => {
+      const name = (t as { name: string }).name;
+      return allowed.has(name as StudioToolName) || (projected.has(name) && allowed.has("ue_mcp"));
+    });
+  }
+
+  private subagentRun(s: StoredSession, helper: NativeHelper | null, spawn: SpawnOptions = NO_SPAWN): NonNullable<NativeHelper["run"]> | null {
+    // A model the agent named for this one call goes before its helper file's and the Worker's (#678).
+    return spawn.run ?? helper?.run ?? this.o.workerRun?.(s) ?? null;
   }
 
   private subagentEffort(): Effort {
@@ -1613,6 +1679,8 @@ export class AgentRunner {
       helper = n?.helpers.find((h) => h.name === input.helper) ?? null;
       if (!helper) return { ok: false, text: `No helper named ${input.helper}. The project's helpers are: ${(n?.helpers ?? []).map((h) => h.name).join(", ") || "none"}.` };
     }
+    const spawn = this.spawnOptions(s, input);
+    if (typeof spawn === "string") return { ok: false, text: spawn };
     const resume = typeof input.resume === "string" && input.resume.trim() ? input.resume.trim() : null;
     if (resume) {
       const why = this.notResumable(s, resume);
@@ -1643,7 +1711,7 @@ export class AgentRunner {
     return {
       ok: true,
       description: describeCall(input),
-      spec: this.durableSubagentSpec(s, helper, false),
+      spec: this.durableSubagentSpec(s, helper, false, spawn),
       prompt: [{ type: "text", text: prompt }, ...(told.length ? [{ type: "text" as const, text: toSubagent(told) }] : [])],
       ...(resume ? { resume } : {}),
     };
@@ -1685,18 +1753,17 @@ export class AgentRunner {
    * same harness; when nothing here runs it, on the subagent model.
    * `assigned`: one the user started from a card, whose runs are the user's.
    */
-  private durableSubagentSpec(s: StoredSession, helper: NativeHelper | null, assigned: boolean): AgentSpec {
+  private durableSubagentSpec(s: StoredSession, helper: NativeHelper | null, assigned: boolean, spawn: SpawnOptions = NO_SPAWN): AgentSpec {
     const n = this.native(s);
     const surf = this.surface();
-    const projected = new Set(surf.projected.map((p) => p.name));
-    const allows = (name: string) => helper!.allowed!.has(name as never) || (projected.has(name) && helper!.allowed!.has("ue_mcp" as never));
-    const tools = helper?.allowed ? this.workTools(surf).filter((t) => allows((t as { name: string }).name)) : this.workTools(surf);
+    const allowed = allowedTools(helper, spawn);
+    const tools = this.subagentTools(surf, allowed);
     if (n?.skills.length) tools.push(SKILL_TOOL);
     tools.push(REPLY_TOOL as Anthropic.Beta.BetaToolUnion);
     const base = withSurface(subagentSystem(this.o.host.projectDir, this.composed(s)), surf);
-    const systemText = [base, helper ? `You are the project's ${helper.name} helper. Its own instructions follow.\n\n${helper.prompt}` : null, this.skillLines(s)].filter(Boolean).join("\n\n");
+    const systemText = [base, helper ? `You are the project's ${helper.name} helper. Its own instructions follow.\n\n${helper.prompt}` : null, filesOnlyLine(spawn.allowed), this.skillLines(s)].filter(Boolean).join("\n\n");
     let route: RouteSpec | null = null;
-    const on = this.subagentRun(s, helper);
+    const on = this.subagentRun(s, helper, spawn);
     if (on) {
       try {
         route = this.durableRoute(s, on.model, { route: on.route, vendor: on.vendor });
@@ -1708,11 +1775,11 @@ export class AgentRunner {
     return {
       route: reach,
       system: systemText,
-      ...withSearch(reach, tools, !helper?.allowed || helper.allowed.has("web_search")),
+      ...withSearch(reach, tools, !allowed || allowed.has("web_search")),
       effort: (helper?.effort as Effort | null) ?? this.subagentEffort(),
       maxTurns: helper?.maxTurns ?? NO_TURN_LIMIT,
-      // Code mode (#463 L4), unless a helper names its own tools: then it gets exactly those.
-      codemode: !helper?.allowed,
+      // Code mode (#463 L4), unless a helper or its scope names its tools: then it gets exactly those.
+      codemode: !allowed,
     };
   }
 
@@ -4095,6 +4162,8 @@ ${result}`);
       helper = n?.helpers.find((h) => h.name === call.input.helper) ?? null;
       if (!helper) return { text: `No helper named ${call.input.helper}. The project's helpers are: ${(n?.helpers ?? []).map((h) => h.name).join(", ") || "none"}.`, isError: true };
     }
+    const spawn = this.spawnOptions(s, call.input);
+    if (typeof spawn === "string") return { text: spawn, isError: true };
     const own = new AbortController();
     let byTurn = false;
     if (follow) {
@@ -4118,12 +4187,12 @@ ${result}`);
     const resume = attach && "messages" in attach ? attach.messages : undefined;
     const host = attach && "record" in attach ? attach : undefined;
     // One taken over in its turn host is a Claude sign-in session whatever the route reads as now (the sign-ins may not be read yet).
-    const on = this.subagentRun(s, helper);
+    const on = this.subagentRun(s, helper, spawn);
     const onClaude = !!host || (!resume && (on ? on.route === "claude" : !!this.o.subscription?.(s)));
     try {
       return onClaude
-        ? await this.claudeSubagent(s, call, prompt, helper, own, run, stopped, host)
-        : await this.loopSubagent(s, call, prompt, helper, own.signal, run, stopped, resume);
+        ? await this.claudeSubagent(s, call, prompt, helper, own, run, stopped, host, spawn)
+        : await this.loopSubagent(s, call, prompt, helper, own.signal, run, stopped, resume, spawn);
     } catch (e) {
       if (own.signal.aborted) return stopped();
       return { text: `The subagent failed: ${e instanceof Error ? e.message : String(e)}`, isError: true };
@@ -4133,7 +4202,8 @@ ${result}`);
   }
 
   /** A subagent as a session of its own on the Claude sign-in's runtime, every tool call coming back to Studio. */
-  private async claudeSubagent(s: StoredSession, call: PendingTool, prompt: string, helper: NativeHelper | null, own: AbortController, run: AgentRun, stopped: () => AgentResult, attach?: { record: TurnHostRecord; from: number }): Promise<AgentResult & { detached?: true }> {
+  private async claudeSubagent(s: StoredSession, call: PendingTool, prompt: string, helper: NativeHelper | null, own: AbortController, run: AgentRun, stopped: () => AgentResult, attach?: { record: TurnHostRecord; from: number }, spawn: SpawnOptions = NO_SPAWN): Promise<AgentResult & { detached?: true }> {
+    const allowed = allowedTools(helper, spawn);
     const surface = this.surface();
     const projectDir = this.o.host.projectDir;
     // Its runs are the user's when the user assigned it: the brief says to start one.
@@ -4145,10 +4215,10 @@ ${result}`);
     run.replies = !attach || attach.record.protocol >= REPLY_PROTOCOL;
     const spec: TurnSpec = {
       projectDir,
-      model: this.subagentRun(s, helper)?.model ?? this.subagentModel(s),
+      model: this.subagentRun(s, helper, spawn)?.model ?? this.subagentModel(s),
       effort: (helper?.effort as Effort | null) ?? this.subagentEffort(),
-      system: [base, helper ? `You are the project's ${helper.name} helper. Its own instructions follow.\n\n${helper.prompt}` : null].filter(Boolean).join("\n\n"),
-      ...(helper?.allowed ? { allowed: [...helper.allowed] } : {}),
+      system: [base, helper ? `You are the project's ${helper.name} helper. Its own instructions follow.\n\n${helper.prompt}` : null, filesOnlyLine(spawn.allowed)].filter(Boolean).join("\n\n"),
+      ...(allowed ? { allowed: [...allowed] } : {}),
       ...(helper?.maxTurns ? { maxTurns: helper.maxTurns } : {}),
       ...this.sdkNative(s),
       ...sdkEditor(surface),
@@ -4223,22 +4293,21 @@ ${result}`);
   }
 
   /** A subagent on Studio's own loop: model call, tool calls, model call, over the route's provider (or its helper's). */
-  private async loopSubagent(s: StoredSession, call: PendingTool, prompt: string, helper: NativeHelper | null, signal: AbortSignal, run: AgentRun, stopped: () => AgentResult, resume?: MessageParam[]): Promise<AgentResult> {
+  private async loopSubagent(s: StoredSession, call: PendingTool, prompt: string, helper: NativeHelper | null, signal: AbortSignal, run: AgentRun, stopped: () => AgentResult, resume?: MessageParam[], spawn: SpawnOptions = NO_SPAWN): Promise<AgentResult> {
     const detached = run.assigned;
     const n = this.native(s);
     const surf = this.surface();
-    const projected = new Set(surf.projected.map((p) => p.name));
     // A helper whose file allows ue_mcp gets every projected editor tool in its place.
-    const allows = (name: string) => helper!.allowed!.has(name as never) || (projected.has(name) && helper!.allowed!.has("ue_mcp" as never));
-    const tools = helper?.allowed ? this.workTools(surf).filter((t) => allows((t as { name: string }).name)) : this.workTools(surf);
+    const allowed = allowedTools(helper, spawn);
+    const tools = this.subagentTools(surf, allowed);
     if (n?.skills.length) tools.push(SKILL_TOOL);
     // Its answer to the user who writes to it from its thread; a helper's file never takes it away.
     tools.push(REPLY_TOOL);
     run.replies = true;
     const steps = helper?.maxTurns ?? NO_TURN_LIMIT;
     const base = withSurface(subagentSystem(this.o.host.projectDir, this.composed(s)), surf);
-    const systemText = [base, helper ? `You are the project's ${helper.name} helper. Its own instructions follow.\n\n${helper.prompt}` : null, this.skillLines(s)].filter(Boolean).join("\n\n");
-    const on = this.subagentRun(s, helper);
+    const systemText = [base, helper ? `You are the project's ${helper.name} helper. Its own instructions follow.\n\n${helper.prompt}` : null, filesOnlyLine(spawn.allowed), this.skillLines(s)].filter(Boolean).join("\n\n");
+    const on = this.subagentRun(s, helper, spawn);
     const provider = on ? on.provider : () => this.o.provider(s);
     const model = on?.model ?? this.subagentModel(s);
     const effort = (helper?.effort as Effort | null) ?? this.subagentEffort();
@@ -4336,6 +4405,13 @@ ${result}`);
           // A tool the helper's file does not allow is refused, never run.
           if (helper?.allowed && !helper.allowed.has(u.name as never)) {
             const text = `The ${helper.name} helper's file does not allow ${u.name}.`;
+            this.recordOutcome(s, { id: u.id, name: u.name, input, state: "done", result: text, isError: true }, "error");
+            results.push({ type: "tool_result", tool_use_id: u.id, content: text, is_error: true });
+            continue;
+          }
+          // A files-only subagent never reaches the editor, whatever it calls (#678).
+          if (spawn.allowed && !spawn.allowed.has(u.name as never)) {
+            const text = `This subagent works on the project's files only, so it may not use ${u.name}. Report what needs the editor instead.`;
             this.recordOutcome(s, { id: u.id, name: u.name, input, state: "done", result: text, isError: true }, "error");
             results.push({ type: "tool_result", tool_use_id: u.id, content: text, is_error: true });
             continue;

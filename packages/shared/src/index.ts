@@ -142,6 +142,10 @@ export const EFFORT_NAMES: Record<Effort, string> = { low: "Low", medium: "Mediu
 export type SubagentMode = "off" | "asked" | "automatic";
 export const SUBAGENT_MODES: readonly SubagentMode[] = ["off", "asked", "automatic"];
 
+/** What a worker may reach: everything, or the project's files with no editor tool (#678). */
+export type WorkerScope = "full" | "files";
+export const WORKER_SCOPES: readonly WorkerScope[] = ["full", "files"];
+
 /** The longest side of an image the model is sent, by name. */
 export type ImageSize = "full" | "standard" | "small";
 export const IMAGE_EDGES: Record<ImageSize, number> = { full: 2000, standard: 1568, small: 1024 };
@@ -158,6 +162,10 @@ export interface UsageSettings {
   subagentModel: { provider: KeyProviderId; model: string } | null;
   /** How long subagents reason; null for the main effort. */
   subagentEffort: Effort | null;
+  /** Models the agent may name for one subagent in its agent call, beside the worker model; each runs on its own sign-in or key (#678). */
+  workerChoices: Array<{ provider: KeyProviderId; model: string }>;
+  /** What Studio's worker may reach: the editor and the project's files, or the files only, never the editor (#678). */
+  workerScope: WorkerScope;
   /** How many subagents a turn runs at once, more waiting until running ones finish; -1 for no limit. */
   subagentsPerTurn: number;
   /** Put the project's CLAUDE.md in the agent's instructions, as a terminal client does. */
@@ -169,6 +177,8 @@ export const DEFAULT_USAGE: UsageSettings = {
   subagents: "asked",
   subagentModel: null,
   subagentEffort: null,
+  workerChoices: [],
+  workerScope: "full",
   subagentsPerTurn: 4,
   projectInstructions: true,
   imageSize: "standard",

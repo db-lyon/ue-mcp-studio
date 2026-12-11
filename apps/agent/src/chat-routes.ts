@@ -357,9 +357,13 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
   const workerRunFor = (s: StoredSession) => {
     const w = settings.usage().subagentModel;
     if (!w || w.provider === choiceOf(s).provider) return null;
-    const r = routeOf(w.provider, w.model);
+    return modelRunFor(s, w);
+  };
+  /** Any model on its own route, for a model the agent names for one subagent (#678); null when nothing here runs it. */
+  const modelRunFor = (_s: StoredSession, c: { provider: KeyProviderId; model: string }) => {
+    const r = routeOf(c.provider, c.model);
     if (!r) return null;
-    return { model: w.model, vendor: w.provider, route: r, provider: () => providerFor(settings, r, providerContext(), w.provider) };
+    return { model: c.model, vendor: c.provider, route: r, provider: () => providerFor(settings, r, providerContext(), c.provider) };
   };
   const endpointOf = (id: string) => {
     const e = endpoints.get(id);
@@ -389,6 +393,7 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
     surfaces,
     subagentModel: subagentModelFor,
     workerRun: workerRunFor,
+    modelRun: modelRunFor,
     subscription: (s) => routeFor(s) === "claude",
     pinModel: (s) => {
       if (pinSessionModel(s, defaultModel)) store.save(s, { touch: false });

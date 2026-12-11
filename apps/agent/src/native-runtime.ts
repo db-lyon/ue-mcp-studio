@@ -98,22 +98,42 @@ export function skillResult(skills: FoundSkill[], name: unknown): { text: string
 }
 
 /** The agent tool with the project's subagents to choose from, beside Studio's own worker. */
-export function agentTool(base: Anthropic.Beta.BetaToolUnion, helpers: Array<{ name: string; description: string }>): Anthropic.Beta.BetaToolUnion {
-  if (!helpers.length) return base;
+export function agentTool(
+  base: Anthropic.Beta.BetaToolUnion,
+  helpers: Array<{ name: string; description: string }>,
+  worker: { models: string[]; scope: "full" | "files" } = { models: [], scope: "full" },
+): Anthropic.Beta.BetaToolUnion {
   const b = base as Anthropic.Beta.BetaTool;
-  const list = helpers.map((h) => `- ${h.name}: ${h.description}`).join("\n");
+  const properties: Record<string, unknown> = { ...(b.input_schema as { properties: Record<string, unknown> }).properties };
+  const notes: string[] = [];
+  if (helpers.length) {
+    const list = helpers.map((h) => `- ${h.name}: ${h.description}`).join("\n");
+    notes.push(`The project defines these helpers; name one in helper when its description fits the task, or leave helper out for Studio's own worker:\n${list}`);
+    properties.helper = { type: "string", enum: helpers.map((h) => h.name), description: "Which of the project's helpers runs it; omit for Studio's own worker" };
+  }
+  // The user's list of models a subagent may run on (#678): each on its own sign-in or key, so its use counts against that plan.
+  if (worker.models.length) {
+    notes.push(`The user lets you pick the model a subagent runs on from: ${worker.models.join(", ")}. Leave model out for the worker model the user set. A model of another vendor runs on that vendor's sign-in or key, so routing a bounded job there spends that plan instead of this one.`);
+    properties.model = { type: "string", enum: [...worker.models], description: "The model this subagent runs on, from the user's list; omit for the worker model" };
+  }
+  if (worker.scope === "files") {
+    notes.push("The user set every subagent to files only: subagents have the shell, file, search and web tools but no editor tools, so editor work stays with you.");
+  } else {
+    properties.scope = {
+      type: "string",
+      enum: ["full", "files"],
+      description: "files: the subagent gets the shell, file, search and web tools but no editor tools (ue_mcp, editor_restart), so it never changes the editor while you or another subagent work in it. Default full",
+    };
+  }
   return {
     ...b,
-    description: `${b.description}\n\nThe project defines these helpers; name one in helper when its description fits the task, or leave helper out for Studio's own worker:\n${list}`,
-    input_schema: {
-      ...b.input_schema,
-      properties: {
-        ...(b.input_schema as { properties: Record<string, unknown> }).properties,
-        helper: { type: "string", enum: helpers.map((h) => h.name), description: "Which of the project's helpers runs it; omit for Studio's own worker" },
-      },
-    },
+    description: [b.description, ...notes].join("\n\n"),
+    input_schema: { ...b.input_schema, properties },
   };
 }
+
+/** The tools a files-only subagent keeps: every Studio tool but the editor's (#678). */
+export const FILES_ONLY_TOOLS: ReadonlySet<StudioToolName> = new Set(STUDIO_TOOL_NAMES.filter((t) => t !== "ue_mcp" && t !== "editor_restart"));
 
 /** The scoped files a conversation should be given for the paths a call touched. */
 export function dueFiles(l: Loadout, paths: string[], sent: Set<string>): string | null {

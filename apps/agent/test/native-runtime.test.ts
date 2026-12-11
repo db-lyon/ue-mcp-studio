@@ -37,8 +37,10 @@ describe("a subagent's model", () => {
 });
 
 describe("the agent and skill tools", () => {
-  it("keep the agent tool as it was when the project has no helpers", () => {
-    expect(agentTool(AGENT_TOOL, [])).toBe(AGENT_TOOL);
+  it("add only the files-only scope to the agent tool when the project has no helpers and the user lists no models", () => {
+    const t = agentTool(AGENT_TOOL, []) as { description: string; input_schema: { properties: Record<string, unknown> } };
+    expect(t.description).toBe((AGENT_TOOL as { description: string }).description);
+    expect(Object.keys(t.input_schema.properties)).toEqual([...Object.keys((AGENT_TOOL as { input_schema: { properties: object } }).input_schema.properties), "scope"]);
   });
 
   it("answer an unknown skill with the names there are", () => {

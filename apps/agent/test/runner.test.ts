@@ -1944,6 +1944,86 @@ describe("Settings > Agent > Usage", () => {
     expect(store.get(s.id)!.status).toBe("idle");
   });
 
+  /** A main agent that starts one subagent with `input`, then answers; the subagent reports at once. */
+  function spawnWith(input: Record<string, unknown>, requests: ModelRequest[]): ModelProvider {
+    return {
+      async run(req) {
+        requests.push(JSON.parse(JSON.stringify(req)));
+        if (isSub(req)) return text("Report.");
+        if (req.messages.length === 1) return { content: [{ type: "tool_use", id: "a0", name: "agent", input: { description: "Part", prompt: "part", ...input } }] as never, stopReason: "tool_use" };
+        return text("Done.");
+      },
+    };
+  }
+  const names = (r: ModelRequest) => r.tools.map((t) => (t as { name: string }).name);
+  const gpt = (worker: ModelProvider) => (_s: unknown, c: { provider: string; model: string }) => ({ model: c.model, vendor: c.provider, route: "chatgpt", provider: () => worker });
+
+  it("runs a subagent on the model the agent names from the user's list, files only when it asks (#678)", async () => {
+    const mainRequests: ModelRequest[] = [];
+    const workerRequests: ModelRequest[] = [];
+    const runner = new AgentRunner({
+      host,
+      store,
+      provider: () => spawnWith({ model: "gpt-6", scope: "files" }, mainRequests),
+      model: () => "claude-opus-5-5",
+      usage: () => withUsage({ subagents: "automatic", workerChoices: [{ provider: "openai", model: "gpt-6" }] }),
+      modelRun: gpt(spawnWith({}, workerRequests)),
+    });
+    const s = store.create();
+    await runner.send(s.id, "one part");
+    const agentTool = mainRequests[0].tools.find((t) => (t as { name: string }).name === "agent") as { input_schema: { properties: Record<string, { enum?: string[] }> } };
+    expect(agentTool.input_schema.properties.model.enum).toEqual(["gpt-6"]);
+    expect(agentTool.input_schema.properties.scope.enum).toEqual(["full", "files"]);
+    const sub = workerRequests.filter(isSub);
+    expect(sub.map((r) => r.model)).toEqual(["gpt-6"]);
+    expect(names(sub[0])).not.toContain("ue_mcp");
+    expect(names(sub[0])).not.toContain("editor_restart");
+    expect(names(sub[0])).toContain("read_file");
+    expect(sub[0].system.some((b) => b.text.includes("You have no editor tools for this task"))).toBe(true);
+    expect(mainRequests.some(isSub)).toBe(false);
+  });
+
+  it("refuses a model the user did not list, and starts nothing (#678)", async () => {
+    const mainRequests: ModelRequest[] = [];
+    const workerRequests: ModelRequest[] = [];
+    const runner = new AgentRunner({
+      host,
+      store,
+      provider: () => spawnWith({ model: "gpt-7" }, mainRequests),
+      model: () => "claude-opus-5-5",
+      usage: () => withUsage({ subagents: "automatic", workerChoices: [{ provider: "openai", model: "gpt-6" }] }),
+      modelRun: gpt(spawnWith({}, workerRequests)),
+    });
+    const s = store.create();
+    await runner.send(s.id, "one part");
+    expect(workerRequests).toEqual([]);
+    expect(mainRequests.some(isSub)).toBe(false);
+    const call = store.get(s.id)!.transcript.find((t) => t.kind === "tool" && t.call.name === "agent");
+    expect(call?.kind === "tool" && call.call.outcome).toBe("error");
+    expect(JSON.stringify(mainRequests[1].messages)).toContain("gpt-7 is not one of the models the user lets subagents run on (gpt-6)");
+  });
+
+  it("makes every subagent files only when the user sets the Worker scope, and drops the scope choice (#678)", async () => {
+    const requests: ModelRequest[] = [];
+    const runner = new AgentRunner({
+      host,
+      store,
+      provider: () => spawnWith({}, requests),
+      model: () => "claude-opus-5-5",
+      usage: () => withUsage({ subagents: "automatic", workerScope: "files" }),
+    });
+    const s = store.create();
+    await runner.send(s.id, "one part");
+    const agentTool = requests[0].tools.find((t) => (t as { name: string }).name === "agent") as { description: string; input_schema: { properties: Record<string, unknown> } };
+    expect(agentTool.input_schema.properties.scope).toBeUndefined();
+    expect(agentTool.input_schema.properties.model).toBeUndefined();
+    expect(agentTool.description).toContain("files only");
+    const sub = requests.filter(isSub);
+    expect(sub).toHaveLength(1);
+    expect(names(sub[0])).not.toContain("ue_mcp");
+    expect(names(sub[0])).toContain("shell");
+  });
+
   it("keeps what each agent spent in the session: the main agent and each subagent apart", async () => {
     const requests: ModelRequest[] = [];
     const runner = new AgentRunner({ host, store, provider: () => fanOut(2, requests, 1000), model: () => "claude-opus-5-5", usage: () => withUsage({ subagents: "automatic" }) });

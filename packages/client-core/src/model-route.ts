@@ -37,6 +37,23 @@ export const DEFAULT_MODEL_NOTE = "New sessions start on this model. The model p
 /** Under the Worker's model in Settings > Agents. */
 export const WORKER_NOTE = "Studio's built-in subagent. It runs on the main agent's model unless you pick another. A model of another vendor runs on its own sign-in or key, so its use counts against that plan.";
 
+/** Under the Worker's model choices in Settings > Agents, on both clients (#678). */
+export const WORKER_CHOICES_HELP = "Models the agent may pick for one subagent, such as a cheaper one for a bounded job. Without any, every subagent runs on the worker model.";
+
+/** Under the Worker's scope in Settings > Agents, on both clients (#678). */
+export const WORKER_SCOPE_HELP = "Files only: subagents get the shell and the project's files but no editor tools, so only the main agent changes the editor. With Editor and files the agent chooses per subagent.";
+
+/** The Worker's scope choices, on both clients (#678). */
+export const WORKER_SCOPE_OPTIONS: ReadonlyArray<{ id: "full" | "files"; name: string }> = [
+  { id: "full", name: "Editor and files" },
+  { id: "files", name: "Files only" },
+];
+
+/** The worker model choices with one added, each model once. */
+export function withWorkerChoice<T extends { provider: string; model: string }>(list: readonly T[], add: T): T[] {
+  return list.some((c) => c.provider === add.provider && c.model === add.model) ? [...list] : [...list, add];
+}
+
 /**
  * The settings the composer's model picker shows for a session (#553): its own
  * model, and how that runs by the catalog (none until the catalog is read), or
