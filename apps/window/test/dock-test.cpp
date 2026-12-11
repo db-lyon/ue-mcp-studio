@@ -676,6 +676,25 @@ int main() {
     CHECK(!job::allowed("PUT", "/v1/ext/studio/window"));
   });
 
+  test("the app reaches remote control's machine-wide routes, and not the lock or the switch (#366)", [] {
+    CHECK(job::allowed("GET", "/v1/ext/studio/remote/status"));
+    CHECK(job::allowed("GET", "/v1/ext/studio/remote/available"));
+    CHECK(job::allowed("GET", "/v1/ext/studio/remote/browsers"));
+    CHECK(job::allowed("GET", "/v1/ext/studio/remote/approvals"));
+    CHECK(job::allowed("POST", "/v1/ext/studio/remote/pair"));
+    CHECK(job::allowed("POST", "/v1/ext/studio/remote/approvals/Zk3_x-9QmA1bC2dE"));
+    CHECK(job::allowed("DELETE", "/v1/ext/studio/remote/browsers/Zk3_x-9QmA1bC2dE"));
+    CHECK(!job::allowed("DELETE", "/v1/ext/studio/remote/browsers/../lock/pin"));
+    CHECK(!job::allowed("DELETE", "/v1/ext/studio/remote/browsers/short"));
+    CHECK(!job::allowed("DELETE", "/v1/ext/studio/remote/browsers/Zk3_x-9QmA1bC2dE/x"));
+    CHECK(!job::allowed("POST", "/v1/ext/studio/remote/approvals/"));
+    CHECK(!job::allowed("DELETE", "/v1/ext/studio/remote/lock/pin"));
+    CHECK(!job::allowed("PUT", "/v1/ext/studio/remote/config"));
+    CHECK(!job::allowed("PUT", "/v1/ext/studio/remote/lock/pin"));
+    CHECK(!job::allowed("GET", "/v1/ext/studio/remote/lock"));
+    CHECK(!job::allowed("DELETE", "/v1/ext/studio/sessions/Zk3_x-9QmA1bC2dE"));
+  });
+
   test("a toast's text is escaped into its XML", [] {
     CHECK(toast::xml(L"Done: <a & b>", L"it's \"fine\"") ==
           L"<toast launch=\"studio\"><visual><binding template=\"ToastGeneric\"><text>Done: &lt;a &amp; b&gt;</text><text>it&apos;s &quot;fine&quot;</text></binding></visual></toast>");
