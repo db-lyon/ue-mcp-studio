@@ -77,6 +77,17 @@ describe("durable runtime", () => {
     expect(rig.store.get(s.id)!.durable?.seeded).toBe(true);
   }, 60_000);
 
+  // #673, #530: a model that ends its reply with no text and no tool call left the session idle with nothing shown.
+  it("says so when the model's reply holds no text and no tool call", async () => {
+    fake = await startFakeAnthropic(() => ({}));
+    rig = durableRunner({ projectDir: path.join(dir, "project"), dataDir: path.join(dir, "data"), base: fake.base, start });
+    const s = rig.store.create("t");
+    await rig.runner.send(s.id, "check the level");
+    await until(() => rig.store.get(s.id)!.status !== "running" && fake.requests.length > 0, 30_000, "the turn to end");
+    await until(() => !!rig.store.get(s.id)!.error, 10_000, "the error");
+    expect(rig.store.get(s.id)!.error).toMatch(/empty answer.*no text and no tool call/);
+  }, 60_000);
+
   it("waits for the user's approval of a command, and runs it once allowed", async () => {
     fake = await startFakeAnthropic(({ toolResults }) => toolResults === 0
       ? { tool: { name: "shell", input: { command: "echo durable" } } }
