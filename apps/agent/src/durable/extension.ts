@@ -30,6 +30,7 @@ import type { ToolExecution } from "../tools.js";
 import { CHANGING_TOOLS, isLocalTool, runLocal, type LocalToolName } from "../local-tools.js";
 import { needsConsent, type ConsentGate } from "../consent.js";
 import { DECLINED_MARK, isDeclinedStop } from "../declined.js";
+import { withinImageBudget } from "../image-budget.js";
 
 /** This extension's version: a newer Studio's daemon installs its own over it. */
 export const EXTENSION_NAME = "studio";
@@ -90,7 +91,7 @@ export function createStudioExtension(kit: Kit, defs: ToolDef[]) {
   });
   // A harness before 0.1.35-beta.35 has no hooks to hand out: it runs the tools alone.
   const hooks = [
-    ...(kit.hook && kit.GenerationTask ? [declineHook(kit)] : []),
+    ...(kit.hook && kit.GenerationTask ? [declineHook(kit), imageBudgetHook(kit)] : []),
     ...(kit.hook && kit.GenerationTask && kit.searches ? [searchHook(kit)] : []),
     ...(local ? [approvalHook(kit)] : []),
     ...(kit.hook && kit.ToolTask ? [consentHook(kit)] : []),
@@ -238,6 +239,16 @@ export function markDeclined(message: { stopReason: string; rawStopReason?: stri
   if (message.stopReason !== "error" || !isDeclinedStop(message.rawStopReason)) return;
   if (message.errorMessage?.startsWith(DECLINED_MARK)) return;
   message.errorMessage = `${DECLINED_MARK} (${message.rawStopReason}): ${message.errorMessage ?? "no reason given"}`;
+}
+
+/** Every request within the providers' image limits, whichever model it goes to (#677). */
+function imageBudgetHook(kit: Kit) {
+  return kit.hook!(kit.GenerationTask!, {
+    beforeRequest: (request: { messages: readonly { role: string; content?: unknown }[] }) => {
+      const messages = withinImageBudget(request.messages);
+      return messages === request.messages ? undefined : { messages };
+    },
+  } as never);
 }
 
 function declineHook(kit: Kit) {
