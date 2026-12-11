@@ -16,6 +16,7 @@ import {
   grep,
   htmlToText,
   planEdit,
+  processTree,
   readFile,
   resolvePath,
   runShell,
@@ -57,12 +58,33 @@ describe("the shell", () => {
     expect(r.text).toContain("Timed out after 1 s");
   }, 15_000);
 
+  it("stops what the command started, not just the shell", async () => {
+    const late = path.join(dir, "late.txt");
+    await runShell(`(sleep 4; echo x > late.txt) & wait`, dir, 1);
+    await new Promise((r) => setTimeout(r, 5000));
+    expect(fs.existsSync(late)).toBe(false);
+  }, 20_000);
+
   it("stops a command when the turn is stopped", async () => {
     const c = new AbortController();
     setTimeout(() => c.abort(), 300);
     const r = await runShell("sleep 20", dir, 60, c.signal);
     expect(r.text).toContain("Stopped by the user.");
   }, 15_000);
+
+  // #417: Windows keeps a dead parent's id on its children and reuses ids, so taskkill /T could reach an unrelated tree.
+  it("stops only the command's own tree, never a process that names a reused id as its parent", () => {
+    const rows = [
+      { pid: 100, ppid: 1, started: 1000 }, // the shell
+      { pid: 101, ppid: 100, started: 1100 }, // its child
+      { pid: 102, ppid: 101, started: 1200 }, // its grandchild
+      { pid: 200, ppid: 100, started: 500 }, // started before the shell: an earlier process 100's orphan
+      { pid: 201, ppid: 200, started: 600 }, // that orphan's own child
+      { pid: 300, ppid: 1, started: 1300 },
+    ];
+    expect(processTree(rows, 100).sort()).toEqual([100, 101, 102]);
+    expect(processTree([], 100)).toEqual([100]);
+  });
 
   it("keeps the start and the end of a long output", () => {
     const t = new OutputTail(10, 10);
