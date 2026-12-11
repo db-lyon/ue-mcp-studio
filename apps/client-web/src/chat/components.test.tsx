@@ -209,6 +209,13 @@ describe("a session row", () => {
     expect(screen.getByText("Working, 2 subagents running")).toBeTruthy();
   });
 
+  it("marks a session that needs the user with its own badge, not the running dot (#546)", () => {
+    const { rerender } = render(<SessionRow s={{ ...s, status: "waiting", awaiting: 1 }} selected={false} onOpen={vi.fn()} onChanged={vi.fn()} />);
+    expect(screen.getByRole("img", { name: "Needs your input" }).className).toBe("session-dot");
+    rerender(<SessionRow s={s} selected={false} onOpen={vi.fn()} onChanged={vi.fn()} />);
+    expect(screen.queryByRole("img", { name: "Needs your input" })).toBeNull();
+  });
+
   it("archives from its menu", async () => {
     const onChanged = vi.fn();
     render(<SessionRow s={s} selected={false} onOpen={vi.fn()} onChanged={onChanged} />);

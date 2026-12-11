@@ -19,10 +19,21 @@ export { listState, sessionLine };
 /** The row menu's height: four 44 px items, its padding and border. */
 const MENU_H = 4 * 44 + 10;
 
-/** .session-dot: shown while the session runs, waits or needs the user, or stopped on an error. */
-function SessionDot({ state }: { state: string }) {
+/**
+ * .session-dot: shown while the session runs, waits or needs the user, or
+ * stopped on an error. Needing the user is a larger badge with a "!", so it
+ * never reads as the running dot (#546).
+ */
+export function SessionDot({ state }: { state: string }) {
   const t = useTheme();
-  const color = state === "running" ? t.c.accent : state === "waiting" || state === "needs-you" ? t.c.warn : state === "error" ? t.c.bad : null;
+  if (state === "needs-you") {
+    return (
+      <View testID="session-needs-you" accessibilityRole="image" accessibilityLabel="Needs your input" style={{ width: 14, height: 14, borderRadius: 7, marginRight: 6, alignItems: "center", justifyContent: "center", flexShrink: 0, backgroundColor: t.c.warn }}>
+        <T style={[font(t, "sans", 700, 10, 1), { color: "#1b1300" }]}>!</T>
+      </View>
+    );
+  }
+  const color = state === "running" ? t.c.accent : state === "waiting" ? t.c.warn : state === "error" ? t.c.bad : null;
   if (!color) return null;
   return <View style={{ width: 6, height: 6, borderRadius: 3, marginRight: 7, marginBottom: 1, backgroundColor: color }} />;
 }

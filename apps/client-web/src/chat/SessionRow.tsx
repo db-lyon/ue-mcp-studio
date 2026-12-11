@@ -6,6 +6,10 @@ import { saveProjectNotify, useProjectNotify } from "../notify";
 
 export { listState, sessionLine };
 
+/** The dot's name for a screen reader, where it says the session needs the user. */
+export const dotLabel = (s: Pick<SessionSummary, "status" | "awaiting">) =>
+  listState(s) === "needs-you" ? { role: "img", "aria-label": "Needs your input", title: "Needs your input" } : { "aria-hidden": true as const };
+
 /**
  * One session in the list: open it, or from its menu rename, mute its
  * notifications, archive (or restore) and delete it. Delete asks once more
@@ -69,7 +73,7 @@ export function SessionRow({ s, selected, onOpen, onChanged }: {
           }}
         />
       ) : (
-        <strong><span className="session-dot" />{s.title}{muted && (
+        <strong><span className="session-dot" {...dotLabel(s)} />{s.title}{muted && (
           <svg className="session-muted" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" role="img" aria-label="Notifications muted">
             <title>Notifications muted</title>
             <path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.5 1.5h-11zM6.5 13.5a1.5 1.5 0 0 0 3 0M2 2l12 12" />
