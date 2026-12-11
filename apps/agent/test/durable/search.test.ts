@@ -21,9 +21,16 @@ describe("the provider's own web search", () => {
     expect(withProviderSearch("claude-code-stream-json", { tools: [fn], max_tokens: 10 })).toMatchObject({ max_tokens: 10, tools: [fn, { type: "web_search_20250305" }] });
     expect(withProviderSearch("openai-responses", { tools: [{ type: "function", name: "x" }] })).toMatchObject({ tools: [{ type: "function" }, { type: "web_search" }] });
     expect(withProviderSearch("google-generative-ai", { config: { tools: [{ functionDeclarations: [] }] } })).toMatchObject({ config: { tools: [{ functionDeclarations: [] }, { googleSearch: {} }] } });
+    expect(withProviderSearch("google-generative-ai", { config: {} })).toMatchObject({ config: { tools: [{ googleSearch: {} }] } });
     const twice = withProviderSearch("anthropic-messages", withProviderSearch("anthropic-messages", { tools: [] })) as { tools: unknown[] };
     expect(twice.tools).toHaveLength(1);
     expect(withProviderSearch("openai-completions", { tools: [] })).toBeUndefined();
+  });
+
+  it("keeps Gemini's search off a request that declares functions, which Gemini would answer with nothing (#673)", () => {
+    const fn = { functionDeclarations: [{ name: "project", parametersJsonSchema: { type: "object" } }] };
+    const payload = { model: "gemini-3-flash", config: { tools: [fn], toolConfig: { functionCallingConfig: { mode: "VALIDATED" } } } };
+    expect(withProviderSearch("google-generative-ai", payload)).toBeUndefined();
   });
 
   it("recognizes a provider refusing its search tool", () => {
