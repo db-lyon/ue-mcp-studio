@@ -15,9 +15,13 @@ import {
   decideNotice,
   deviceNotifyOf,
   inUse,
+  isNoticeAction,
+  NOTICE_ACTION_LABEL,
+  noticeActions,
   noticeContent,
   noticeOf,
   testIsFor,
+  type NoticeAction,
   type DeviceNotifyPrefs,
   type Notice,
   type NotificationsState,
@@ -237,10 +241,12 @@ export function hostAnswer(v: unknown): { ok: boolean; detail?: string } {
 /** Show a notice on this device by the best means it has. */
 export async function deliver(n: Notice, prefs: DeviceNotifyPrefs, onOpen: (t: NotifyTarget) => void): Promise<DeliveryResult> {
   const { title, body } = noticeContent(n, prefs.privacy);
+  // An approval's notice answers from its buttons (#27).
+  const actions = noticeActions(n).map((id) => ({ id, label: NOTICE_ACTION_LABEL[id] }));
   const nat = native();
   if (nat.notify) {
     // The id lets Studio's window show one toast per notice, whichever page asks.
-    const answer = hostAnswer(await nat.notify(JSON.stringify({ id: n.id, title, text: body, target: n.target, group: n.project })).catch((e: unknown) => String(e)));
+    const answer = hostAnswer(await nat.notify(JSON.stringify({ id: n.id, title, text: body, target: n.target, group: n.project, ...(actions.length ? { actions } : {}) })).catch((e: unknown) => String(e)));
     if (answer.ok || window.ue?.studioWindow) return { via: "window", ...answer };
   }
   if (window.ue?.studio && nat.drawattention) {
@@ -255,7 +261,8 @@ export async function deliver(n: Notice, prefs: DeviceNotifyPrefs, onOpen: (t: N
     // A paired browser's page sits under the relay's service worker, which also shows pushes and handles their clicks.
     const reg = await navigator.serviceWorker?.getRegistration?.().catch(() => undefined);
     if (reg?.showNotification) {
-      await reg.showNotification(title, options);
+      // Only a worker's notification carries buttons; the worker posts the one clicked back as `action`.
+      await reg.showNotification(title, actions.length ? ({ ...options, actions: actions.map((a) => ({ action: a.id, title: a.label })) } as NotificationOptions) : options);
       return { via: "browser", ok: true, detail: "service worker" };
     }
     const shown = new Notification(title, options);
@@ -327,6 +334,25 @@ export async function sendTestNotification(timeoutMs = 10_000): Promise<NotifyDe
   });
 }
 
+/**
+ * Allow or Deny pressed on an approval's notification: answer it without
+ * opening Studio. A request answered already, or one that is gone, opens the
+ * session instead, where its state shows.
+ */
+export async function answerFromNotice(t: NotifyTarget, action: NoticeAction, onOpen: (t: NotifyTarget) => void): Promise<boolean> {
+  if (!t.sessionId || !t.approvalId) {
+    onOpen(t);
+    return false;
+  }
+  try {
+    await api.approve(t.sessionId, t.approvalId, action);
+    return true;
+  } catch {
+    onOpen(t);
+    return false;
+  }
+}
+
 const targetOf = (v: unknown): NotifyTarget | null => {
   const t = v as Record<string, unknown> | null;
   if (!t || typeof t !== "object") return null;
@@ -365,15 +391,21 @@ export function useNotifications(events: DaemonEvent[], onOpen: (t: NotifyTarget
   }, [events]);
   useEffect(() => {
     const click = (e: Event) => {
-      const t = targetOf((e as CustomEvent).detail);
-      if (t) open.current(t);
+      const detail = (e as CustomEvent).detail as Record<string, unknown> | null;
+      const t = targetOf(detail);
+      if (!t) return;
+      // Studio's window adds the button pressed on a toast (#27).
+      if (isNoticeAction(detail?.action)) void answerFromNotice(t, detail.action, (x) => open.current(x));
+      else open.current(t);
     };
     const fromWorker = (e: MessageEvent) => {
-      const m = e.data as { type?: unknown; target?: unknown; latest?: unknown } | null;
+      const m = e.data as { type?: unknown; target?: unknown; latest?: unknown; action?: unknown } | null;
       if (m?.type !== "studio-notification-click") return;
       if (m.latest === true) return void openLatest((t) => open.current(t));
       const t = targetOf(m.target);
-      if (t) open.current(t);
+      if (!t) return;
+      if (isNoticeAction(m.action)) void answerFromNotice(t, m.action, (x) => open.current(x));
+      else open.current(t);
     };
     // Opened from a push, which names only the project: go to the session the latest notice was about.
     if (new URLSearchParams(window.location.search).get("from") === "push") {

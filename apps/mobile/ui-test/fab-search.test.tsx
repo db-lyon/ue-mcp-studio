@@ -8,7 +8,7 @@ const URL_FULL = "https://www.fab.com/search?q=stylized+rocks&listing_types=3d-m
 
 describe("the Search on Fab card on the phone (#25)", () => {
   it("shows the query and filters and opens fab.com's search page in the browser", () => {
-    const open = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    const open = vi.spyOn(Linking, "openURL").mockResolvedValue(undefined as never);
     renderInProject(<FabSearchCard search={{ url: URL_FULL, query: "stylized rocks", listingType: "3d-model", free: true }} />);
     expect(screen.getByLabelText("Search on Fab")).toBeTruthy();
     expect(screen.getByText('"stylized rocks"')).toBeTruthy();

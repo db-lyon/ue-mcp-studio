@@ -165,6 +165,30 @@ describe("a notice on this device", () => {
     window.dispatchEvent(new CustomEvent(NOTIFICATION_CLICK, { detail: { sessionId: "s1", runId: "r1" } }));
     expect(onOpen).toHaveBeenCalledWith({ sessionId: "s1", runId: "r1" });
   });
+
+  it("puts Allow and Deny on an approval's toast, and nothing on other notices (#27)", async () => {
+    const notify = vi.fn(async () => true);
+    window.ue = { studio: { notify } as never };
+    await arrive([ev(1, notice({ id: "n2", kind: "approval.waiting", text: "Needs your approval: Run npm test", target: { sessionId: "s1", approvalId: "a1" } }))]);
+    expect(JSON.parse((notify.mock.calls as unknown as string[][])[0][0]).actions).toEqual([{ id: "allow", label: "Allow" }, { id: "deny", label: "Deny" }]);
+  });
+
+  it("answers the approval from the toast's button without opening the session, and opens it when the answer fails (#27)", async () => {
+    const onOpen = vi.fn();
+    render(<Probe events={[]} onOpen={onOpen} />);
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent(NOTIFICATION_CLICK, { detail: { sessionId: "s1", approvalId: "a1", action: "deny" } }));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(sent).toContainEqual({ method: "POST", path: "/v1/ext/studio/sessions/s1/approvals/a1", body: { decision: "deny" } });
+    expect(onOpen).not.toHaveBeenCalled();
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ error: "no approval a1 is waiting" }), { status: 404 }));
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent(NOTIFICATION_CLICK, { detail: { sessionId: "s1", approvalId: "a1", action: "allow" } }));
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    expect(onOpen).toHaveBeenCalledWith({ sessionId: "s1", approvalId: "a1" });
+  });
 });
 
 describe("in use", () => {

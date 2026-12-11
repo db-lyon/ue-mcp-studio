@@ -168,7 +168,8 @@ function Studio({ daemon, initial, onBack, device }: { daemon: ReturnType<typeof
   };
   // Notifications while the project is open; a tap on one opens its session.
   const settings = useSettingsApi();
-  useNotifications({ events: daemon.events, device, api: settings, streaming: daemon.streaming, onOpen: (n) => n.sessionId && openChat(n.sessionId) });
+  const approve = useCallback((sessionId: string, approvalId: string, decision: "allow" | "deny") => api.approve(sessionId, approvalId, decision), [api]);
+  useNotifications({ events: daemon.events, device, api: settings, streaming: daemon.streaming, onOpen: (n) => n.sessionId && openChat(n.sessionId), approve });
   const newSession = () => void api.newSession().then((d) => openChat(d.id), () => openChat(null));
   const updates = useUpdateCount();
   // While the Playtest Hub holds the editor: the bar that says so, with Release the editor.

@@ -23,7 +23,7 @@ import { BackLayer, BackToast, useBack, useBackExit } from "./src/back";
 import { ErrorBoundary } from "./src/views/ErrorBoundary";
 import { keepAliveOnErrors } from "./src/native/keep-alive";
 import { onTap as onNotificationTap } from "./src/native/notify";
-import { pendingLatest } from "./src/notifications/state";
+import { pendingAnswers, pendingLatest } from "./src/notifications/state";
 import { noteInput } from "./src/notifications/useNotifications";
 
 keepAliveOnErrors();
@@ -177,6 +177,8 @@ function Root() {
           const device = listed ?? (last?.id === d.deviceId ? last : null);
           if (!device || !(device.computerKey in t)) return setScreen(Object.keys(t).length ? { name: "projects" } : { name: "welcome" });
           if (!d.sessionId) pendingLatest.set(device.id, d.kind);
+          // Allow or Deny on an approval's notification: the project's screen answers it once connected (#27).
+          if (d.action && d.sessionId && d.approvalId) pendingAnswers.set(device.id, { sessionId: d.sessionId, approvalId: d.approvalId, decision: d.action });
           openProject(device, { tab: "Chat", session: d.sessionId ?? null, section: null });
         })();
       }),

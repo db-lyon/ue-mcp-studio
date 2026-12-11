@@ -103,3 +103,6 @@ export function resetNotifyState(): void {
 
 /** A push tap that named only the project: the project's screen opens the latest notice's session (by kind) once it mounts. */
 export const pendingLatest = new Map<string, string>();
+
+/** Allow or Deny pressed on an approval's notification, by project: the project's screen answers it once it is connected (#27). */
+export const pendingAnswers = new Map<string, { sessionId: string; approvalId: string; decision: "allow" | "deny" }>();
