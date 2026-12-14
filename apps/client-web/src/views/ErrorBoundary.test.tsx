@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   crash: { agents: true },
 }));
 vi.mock("../api", () => ({ api: m, ApiError: Error }));
+vi.mock("./SidebarFooter", () => ({ SidebarFooter: () => null }));
 vi.mock("./settings/AgentsSection", () => ({
   AgentsSection: () => {
     if (m.crash.agents) throw new TypeError("Cannot read properties of undefined (reading 'imageSize')");

@@ -6,14 +6,13 @@ import { applyTheme } from "./theme";
 import { useDaemon, type DaemonState } from "./state";
 import { useUpdateCount } from "./views/Updates";
 import { UpdateRunner } from "./views/UpdateOverlay";
-import { ShortcutsDialog } from "./views/Shortcuts";
+import { SidebarFooter } from "./views/SidebarFooter";
 import { FileViewerProvider } from "./chat/FileViewer";
 import { ChatView } from "./views/Chat";
 import { ChangesView } from "./views/Changes";
 import { LiveButton, LiveProvider } from "./chat/PieLive";
 import { SettingsHub } from "./views/SettingsHub";
 import { sectionOf, type SettingsSection } from "./views/settings/sections";
-import { VcsChip } from "./chat/VcsChip";
 import { EditorBanner } from "./views/EditorBanner";
 import { DialogBanner } from "./views/DialogBanner";
 import { PendingDisruptions } from "./views/PendingDisruptions";
@@ -107,7 +106,6 @@ function Studio({ daemon }: { daemon: DaemonState }) {
     if (next) setSection(next);
     setTab("Settings");
   });
-  const [shortcuts, setShortcuts] = useState(false);
   const narrow = useMedia(NARROW);
   const [drawer, setDrawer] = useState(false);
   const [projectName, setProjectName] = useState<string | null>(null);
@@ -169,14 +167,13 @@ function Studio({ daemon }: { daemon: DaemonState }) {
   const live = <LiveButton check={playingCheck} />;
 
   // The bar's tools: in the bar when wide, at the foot of the drawer when narrow, never both.
-  // Live stays in the bar when narrow, where it can be seen.
+  // Live stays in the bar when narrow, where it can be seen. Git, the editor's state and Shortcuts
+  // are not tools of the bar: they are the foot of the left sidebar (views/SidebarFooter.tsx).
   const tools = (
     <div className="bar-tools">
       <Slot name="toolbar.action" ctx={NO_CTX} />
       <DockToggle />
       {!narrow && live}
-      <button className="ghost docs-link" onClick={() => setShortcuts(true)} title="The editor's and the chat's keyboard shortcuts">Shortcuts</button>
-      <VcsChip events={daemon.events.filter((e) => e.type === "studio.session.changed")} />
     </div>
   );
 
@@ -193,7 +190,6 @@ function Studio({ daemon }: { daemon: DaemonState }) {
               <span className="bar-title">{tab}</span>
               <span className="spacer" />
               {live}
-              <EditorBanner daemon={daemon} compact />
             </>
           ) : (
             <>
@@ -215,7 +211,6 @@ function Studio({ daemon }: { daemon: DaemonState }) {
               {/* A paired browser at full width: the open project and the way to every other one, where the drawer has them when narrow. */}
               {remote && <BarProjectSwitch name={projectName} onSwitch={switchProject} />}
               {tools}
-              <EditorBanner daemon={daemon} compact />
             </>
           )}
         </header>
@@ -234,6 +229,7 @@ function Studio({ daemon }: { daemon: DaemonState }) {
             project={remote ? { name: projectName, onSwitch: switchProject } : undefined}
           >
             {tools}
+            <SidebarFooter daemon={daemon} />
           </NavDrawer>
         )}
         {/* While the connection overlay is up it says the same thing; the banner is for a stream that is up but health failing. */}
@@ -272,7 +268,6 @@ function Studio({ daemon }: { daemon: DaemonState }) {
           )}
         </div>
         <UpdateRunner streaming={daemon.streaming} events={daemon.events} />
-        {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}
       </div>
     </FileViewerProvider>
   );

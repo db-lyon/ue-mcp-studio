@@ -42,6 +42,7 @@ import { ChatHeader } from "../chat/ChatHeader";
 import { Sheet } from "../chat/Sheet";
 import { ReviewPanel } from "../chat/TurnReview";
 import { NARROW, useMedia } from "../layout";
+import { SidebarFooter } from "./SidebarFooter";
 import { Slot } from "../extensions/Slot";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { LiveContext, PieLiveContext, type PieLiveValue } from "../chat/PieLive";
@@ -597,6 +598,7 @@ export function ChatView({ daemon, nav, active = true, onSettings }: {
             {showArchived && archived.map((s) => <SessionRow key={s.id} s={s} selected={s.id === selected} onOpen={() => setSelected(s.id)} onChanged={changed} />)}
           </>
         )}
+        {active && !narrow && <SidebarFooter daemon={daemon} />}
       </aside>
       <section className={`card conversation ${dragging ? "dragging" : ""}`} {...drop}>
         {dragging && <div className="drop-overlay">Drop to attach</div>}

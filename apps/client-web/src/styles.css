@@ -225,6 +225,11 @@ nav { display: flex; align-items: stretch; height: 100%; gap: 2px; overflow-x: a
   color: var(--muted);
   font: 500 13px/1 var(--sans);
   letter-spacing: 0;
+  /* The label and its dot or count are one unit: a narrow bar never wraps the dot under the label. */
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .tab:hover:not(:disabled) { background: transparent; color: var(--text); border-color: transparent; }
 .tab.active { color: var(--text); border-bottom-color: var(--accent); }
@@ -2566,3 +2571,20 @@ button.review-item-name:hover:not(:disabled) { background: none; border: 0; colo
   .viewport-notice { margin: 10px; padding: 12px 14px; width: calc(100% - 20px); max-width: none; box-sizing: border-box; }
   .viewport-sources { width: 100%; }
 }
+
+/* The foot of a left sidebar (views/SidebarFooter.tsx): the Git and editor pills, then Shortcuts. In the chat's
+   session list it stays at the foot of the card, in Settings' rail after the last group, in the drawer in its foot. */
+.sidebar-foot { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
+.sessions > .sidebar-foot { position: sticky; bottom: 0; margin-top: auto; background: var(--panel); }
+.cfg-rail > .sidebar-foot { margin-top: 6px; padding: 10px 10px 0; }
+.sidebar-status { display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-width: 0; }
+.sidebar-status .chip.vcs, .sidebar-status .chip.editor-chip { display: flex; width: 100%; max-width: none; min-width: 0; box-sizing: border-box; justify-content: flex-start; overflow: hidden; text-overflow: ellipsis; }
+.sidebar-status .chip.vcs { margin: 0; }
+.sidebar-status .editor-chip-wrap { display: flex; position: relative; margin: 0; }
+.sidebar-status .editor-chip-wrap > .chip { flex: 1; }
+.sidebar-status .editor-chip-wrap .editor-pop { top: auto; bottom: calc(100% + 6px); left: 0; right: 0; width: auto; }
+button.sidebar-link { align-self: flex-start; height: auto; padding: 3px 4px; border: 0; background: transparent; color: var(--muted); font: 500 12px/1.4 var(--sans); }
+button.sidebar-link:hover:not(:disabled) { background: transparent; color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.drawer-foot .sidebar-foot { margin-top: 6px; padding: 8px 4px 0; border-top: 0; }
+.drawer-foot .sidebar-status .chip.vcs { white-space: nowrap; border-radius: 999px; padding: 6px 10px; }
+.drawer-foot button.sidebar-link { padding: 8px 6px; font-size: 14px; }

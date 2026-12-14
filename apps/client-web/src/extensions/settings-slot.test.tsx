@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 
 const m = vi.hoisted(() => ({ settings: vi.fn(async () => ({ route: null })) }));
 vi.mock("../api", () => ({ api: m, ApiError: Error }));
+vi.mock("../views/SidebarFooter", () => ({ SidebarFooter: () => null }));
 vi.mock("../views/settings/AgentsSection", () => ({ AgentsSection: () => <div>AgentsSection body</div> }));
 vi.mock("../views/settings/ModelsSection", () => ({ ModelsSection: () => <div>ModelsSection body</div> }));
 vi.mock("../views/settings/ApprovalsSection", () => ({ ApprovalsSection: () => <div>ApprovalsSection body</div> }));

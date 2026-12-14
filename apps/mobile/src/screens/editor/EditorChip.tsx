@@ -166,7 +166,7 @@ function Pulse({ color, animate }: { color: string; animate: boolean }) {
  * is where the bar ends on screen; the banner opens 4 points below it, 6 in
  * from each side. `animate` off holds the busy dot still.
  */
-export function EditorChip({ top, animate = true, daemon }: { top?: number; animate?: boolean; daemon?: ShellDaemon }) {
+export function EditorChip({ top, above = false, animate = true, daemon }: { top?: number; /** The chip sits low on screen (the drawer's foot): the banner opens above it. */ above?: boolean; animate?: boolean; daemon?: ShellDaemon }) {
   const t = useTheme();
   const b = useEditorBanner(daemon);
   const insets = useInsets();
@@ -195,7 +195,8 @@ export function EditorChip({ top, animate = true, daemon }: { top?: number; anim
   const tone = state.kind === "off" ? "warn" : "busy";
   const words = state.kind === "off" ? (b.starting ? "Starting" : state.chip) : state.chip;
   const press = () => {
-    if (top === undefined) chip.current?.measureInWindow((_x, y, _w, h) => setBelow(y + h + 6.5));
+    if (above) chip.current?.measureInWindow((_x, y) => setBelow(win.height - y + 6.5));
+    else if (top === undefined) chip.current?.measureInWindow((_x, y, _w, h) => setBelow(y + h + 6.5));
     setOpen(!open);
   };
   return (
@@ -218,7 +219,9 @@ export function EditorChip({ top, animate = true, daemon }: { top?: number; anim
       {/* Edge to edge as the app is, so the chip's window position is the popover's. */}
       <Modal visible={open} transparent animationType="none" onRequestClose={() => setOpen(false)} statusBarTranslucent navigationBarTranslucent>
         <Pressable accessibilityLabel="Close the editor state" style={StyleSheet.absoluteFill} onPress={() => setOpen(false)} />
-        <View testID="editor-pop" style={[s.pop, { top: below, left: 6 + insets.left, right: 6 + insets.right, maxHeight: Math.max(120, win.height - below - insets.bottom - 6), backgroundColor: t.c.panel }]}>
+        <View testID="editor-pop" style={[s.pop, above
+          ? { bottom: below, left: 6 + insets.left, right: 6 + insets.right, maxHeight: Math.max(120, win.height - below - insets.top - 6), backgroundColor: t.c.panel }
+          : { top: below, left: 6 + insets.left, right: 6 + insets.right, maxHeight: Math.max(120, win.height - below - insets.bottom - 6), backgroundColor: t.c.panel }]}>
           <BannerView b={b as Banner & { state: EditorBannerState }} still={!animate} />
         </View>
       </Modal>

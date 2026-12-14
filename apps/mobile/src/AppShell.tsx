@@ -1,7 +1,7 @@
 /**
  * One open project as the web client draws it on a phone (apps/client-web
  * App.tsx at narrow widths): the top bar with the menu button, the tab's name
- * and the editor's chip; the banners under it; the tab's view; the update and
+ * (the editor's chip is in the drawer's foot); the banners under it; the tab's view; the update and
  * connection overlays; the navigation drawer; and the PIN lock over all of
  * it. The project's Studio theme picks the app's theme.
  */
@@ -195,7 +195,6 @@ function Studio({ daemon, initial, onBack, device }: { daemon: ReturnType<typeof
         </T>
         <View style={{ flex: 1 }} />
         <LiveButton onOpen={watchLive} />
-        <EditorBanner daemon={daemon} compact />
       </View>
       {/* Room for the offline strip that lies under the bar, so it covers nothing. */}
       {offline ? <View style={{ height: OFFLINE_STRIP }} /> : null}
@@ -250,6 +249,9 @@ function Studio({ daemon, initial, onBack, device }: { daemon: ReturnType<typeof
         project={{ name: exits.name, onSwitch: exits.onBack }}
       >
         <DrawerVcsChip />
+        <View style={{ paddingVertical: 6, paddingHorizontal: 10, alignItems: "flex-start" }}>
+          <EditorBanner daemon={daemon} compact above />
+        </View>
         <DrawerTool title="Shortcuts" label="The editor's and the chat's keyboard shortcuts" onPress={() => setShortcuts(true)} />
         <DrawerExits />
       </NavDrawer>
