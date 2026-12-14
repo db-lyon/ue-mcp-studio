@@ -225,6 +225,11 @@ nav { display: flex; align-items: stretch; height: 100%; gap: 2px; overflow-x: a
   color: var(--muted);
   font: 500 13px/1 var(--sans);
   letter-spacing: 0;
+  /* The label and its dot or count are one unit: a narrow bar never wraps the dot under the label. */
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .tab:hover:not(:disabled) { background: transparent; color: var(--text); border-color: transparent; }
 .tab.active { color: var(--text); border-bottom-color: var(--accent); }
