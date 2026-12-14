@@ -20,6 +20,7 @@ import { SECTION_NAMES, SETTINGS_GROUPS, sectionStatus, strategyLine, type Setti
 import { ErrorBoundary } from "./ErrorBoundary";
 import { FeedbackDialog } from "./Feedback";
 import { openDocs } from "../native";
+import { SidebarFooter } from "./SidebarFooter";
 import { useSlot } from "../extensions/registry";
 import { Contribution } from "../extensions/Slot";
 export type { SettingsSection } from "./settings/sections";
@@ -184,6 +185,7 @@ export function SettingsHub({ daemon, section, onSection, onTheme, updates = 0, 
             })}
           </div>
         )}
+        {!narrow && <SidebarFooter daemon={daemon} />}
       </nav>
       {open && (
         <div className="cfg-content">

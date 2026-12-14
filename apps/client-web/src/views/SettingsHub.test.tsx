@@ -20,6 +20,7 @@ vi.mock("./settings/ApprovalsSection", () => ({ ApprovalsSection: () => <div>App
 vi.mock("./settings/ProjectSection", () => ({ ProjectSection: () => <div>ProjectSection body</div> }));
 vi.mock("./settings/GeneralSection", () => ({ GeneralSection: () => <div>GeneralSection body</div> }));
 vi.mock("./settings/RemoteSection", () => ({ RemoteSection: ({ onUnavailable }: { onUnavailable?: () => void }) => <button onClick={onUnavailable}>RemoteSection body</button> }));
+vi.mock("./SidebarFooter", () => ({ SidebarFooter: () => null }));
 vi.mock("./Status", () => ({ StatusView: () => <div>Status</div> }));
 vi.mock("./Logs", () => ({ LogsView: () => <div>Logs</div> }));
 vi.mock("./Feedback", () => ({ FeedbackDialog: ({ onClose }: { onClose: () => void }) => <div role="dialog" aria-label="Send feedback"><button onClick={onClose}>Cancel</button></div> }));

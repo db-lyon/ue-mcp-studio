@@ -704,7 +704,8 @@ function editorState(title: string, busy: Record<string, unknown>, o: { connecte
     ...inSession(title, "Door hinge fix", []),
     session: withTools(),
     get: (p) => (p === "/v1/ext/studio/busy" ? { now: Date.now(), calls: [], ...busy } : p === "/v1/health" ? health(o.connected ?? true) : undefined),
-    ...(o.open ? { click: "button.editor-chip" } : {}),
+    // The chip is in the left sidebar's foot: narrow, in the drawer the menu button opens.
+    ...(o.open ? { clicks: ["button.editor-chip"], narrowClicks: [".bar-menu-button", "button.editor-chip"] } : {}),
   };
 }
 

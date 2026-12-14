@@ -8,6 +8,6 @@ import { EditorBanner as FullBanner, EditorChip } from "../screens/editor/Editor
 
 export { BUSY_AFTER_MS, callLabel, failureLine, formatElapsed, operationLine, stepFailed } from "@ue-mcp-studio/client-core";
 
-export function EditorBanner({ daemon, compact = false }: { daemon?: DaemonState; compact?: boolean }) {
-  return compact ? <EditorChip daemon={daemon} /> : <FullBanner daemon={daemon} />;
+export function EditorBanner({ daemon, compact = false, above = false }: { daemon?: DaemonState; compact?: boolean; /** The chip is low on screen, in the drawer's foot: its banner opens above it. */ above?: boolean }) {
+  return compact ? <EditorChip daemon={daemon} above={above} /> : <FullBanner daemon={daemon} />;
 }

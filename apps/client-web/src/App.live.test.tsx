@@ -50,7 +50,7 @@ afterEach(() => {
 });
 
 describe("the bar's Live button", () => {
-  it("on a paired browser: shows left of Shortcuts while PIE runs, and opens the viewer over the tab", async () => {
+  it("on a paired browser: shows in the bar, which no longer carries Shortcuts, while PIE runs, and opens the viewer over the tab", async () => {
     onRemote(true);
     render(<App />);
     const button = await waitFor(() => {
@@ -59,7 +59,8 @@ describe("the bar's Live button", () => {
       return b!;
     });
     expect(button.textContent).toBe("Live");
-    expect(button.nextElementSibling?.textContent).toBe("Shortcuts");
+    expect(button.closest(".bar")).not.toBeNull();
+    expect(within(button.closest(".bar") as HTMLElement).queryByText("Shortcuts")).toBeNull();
     fireEvent.click(button);
     const dialog = await screen.findByRole("dialog", { name: "Play In Editor" });
     expect(screen.getByText("Settings view")).toBeTruthy();

@@ -28,6 +28,7 @@ const m = vi.hoisted(() => ({
   billingCheckout: vi.fn(),
 }));
 vi.mock("../api", () => ({ api: m, ApiError: Error }));
+vi.mock("./SidebarFooter", () => ({ SidebarFooter: () => null }));
 vi.mock("./settings/GeneralSection", () => ({ GeneralSection: () => <div>GeneralSection body</div> }));
 vi.mock("./settings/RemoteSection", async (original) => ({ ...(await original<typeof import("./settings/RemoteSection")>()), RemoteSection: () => <div>RemoteSection body</div> }));
 import { SettingsHub } from "./SettingsHub";
