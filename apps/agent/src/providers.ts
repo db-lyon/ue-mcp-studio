@@ -82,7 +82,7 @@ export interface ModelProvider {
 const MAX_TOKENS = 64000;
 
 /** Models the server-side refusal fallback accepts in its default form on the Claude API. */
-const FALLBACK_MODELS = new Set(["claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"]);
+const FALLBACK_MODELS = new Set(["claude-fable-5-1", "claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"]);
 
 /**
  * The request body both providers send. The chosen effort, the conversation

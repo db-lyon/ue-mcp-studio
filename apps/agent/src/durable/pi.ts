@@ -223,12 +223,52 @@ export function backgroundFor(window: number): number {
   return Math.min(32_768, Math.floor(window * 0.05));
 }
 
+/**
+ * Claude models newer than the pinned pi-ai's catalog, each with the catalog model whose limits and request
+ * format it shares. Without an entry pi-ai sends a thinking budget, which these models refuse with a 400, and
+ * assumes a 200K window. Remove an entry once the pinned pi-ai lists the model.
+ */
+const NEWER_CLAUDE_MODELS: Readonly<Record<string, string>> = {
+  "claude-opus-5-6": "claude-opus-5-5",
+  "claude-sonnet-5-6": "claude-sonnet-5-5",
+};
+
+/** The catalog's entry for a Claude model, or the entry a newer one shares, under the newer one's own id. */
+function claudeCatalogEntry(id: string): Record<string, unknown> | undefined {
+  const all = getBuiltinModels("anthropic") as unknown as Array<Record<string, unknown>>;
+  const own = all.find((m) => m.id === id);
+  if (own) return own;
+  const like = all.find((m) => m.id === NEWER_CLAUDE_MODELS[id]);
+  return like && { ...like, id, name: id };
+}
+
+interface SizedModel {
+  id: string;
+  contextWindow?: number;
+}
+
+/** What of a pi-ai provider claudeCodeProvider changes; the rest is passed through. */
+interface ModelLists {
+  getModels(): SizedModel[];
+  getAllModels?(): SizedModel[];
+}
+
+/** pi-claude-code's provider, with the window of a model newer than the pinned catalog, which it takes for 200K. */
+export function claudeCodeProvider(): ModelLists {
+  const p = createClaudeCodeProvider() as ModelLists;
+  const sized = (models: SizedModel[]) => models.map((m) => (m.id in NEWER_CLAUDE_MODELS ? { ...m, contextWindow: (claudeCatalogEntry(m.id)?.contextWindow as number | undefined) ?? m.contextWindow } : m));
+  const { getModels, getAllModels } = p;
+  p.getModels = () => sized(getModels());
+  if (getAllModels) p.getAllModels = () => sized(getAllModels());
+  return p;
+}
+
 /** A pi-ai model for a route: the catalog's own entry when it has one, moved to the route's address. */
-function modelFor(spec: RouteSpec): Record<string, unknown> {
+export function modelFor(spec: RouteSpec): Record<string, unknown> {
   const catalog = spec.api === "anthropic-messages" ? "anthropic" : spec.api === "google-generative-ai" ? "google" : spec.api.startsWith("openai") ? "openai" : null;
   let known: Record<string, unknown> | undefined;
   try {
-    known = catalog ? (getBuiltinModels(catalog as never) as unknown as Array<Record<string, unknown>>).find((m) => m.id === spec.model) : undefined;
+    known = catalog === "anthropic" ? claudeCatalogEntry(spec.model) : catalog ? (getBuiltinModels(catalog as never) as unknown as Array<Record<string, unknown>>).find((m) => m.id === spec.model) : undefined;
   } catch {
     known = undefined;
   }
@@ -409,7 +449,7 @@ class RouteModels {
   /** The Claude sign-in: Claude Code as a model with no tools of its own, through pi-claude-code. */
   private async claudeRef(spec: RouteSpec): Promise<{ provider: string; modelId: string }> {
     if (!this.claude) {
-      this.models.setProvider(createClaudeCodeProvider() as never);
+      this.models.setProvider(claudeCodeProvider() as never);
       this.claude = true;
       try {
         await (this.models as unknown as { refresh(o: unknown): Promise<unknown> }).refresh({ providers: ["claude-code"] });

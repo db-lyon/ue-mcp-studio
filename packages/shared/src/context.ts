@@ -134,8 +134,10 @@ const PRICES: Array<{ match: RegExp; input: number; output: number; cacheRead: n
   // Anthropic.
   { match: /^claude-fable-5/, input: 10, output: 50, cacheRead: 0.25 },
   { match: /^claude-mythos-5/, input: 10, output: 50, cacheRead: 0.25 },
+  { match: /^claude-opus-5-6/, input: 4, output: 20, cacheRead: 0.2 },
   { match: /^claude-opus-5-5/, input: 4, output: 20, cacheRead: 0.2 },
   { match: /^claude-opus-(5|4-[5-9])/, input: 5, output: 25, cacheRead: 0.5 },
+  { match: /^claude-sonnet-5-6/, input: 2, output: 10, cacheRead: 0.1 },
   { match: /^claude-sonnet-5-5/, input: 2, output: 10, cacheRead: 0.2 },
   { match: /^claude-sonnet-5/, input: 2, output: 10, cacheRead: 0.2 },
   { match: /^claude-sonnet-4/, input: 3, output: 15, cacheRead: 0.3 },
