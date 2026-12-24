@@ -50,7 +50,7 @@ npm run dev             # UI with hot reload, proxied to the project's daemon
 
 ## Releasing
 
-Releases are cut by hand on Windows, with the C++ tools for `studio-window.exe` and `UE-MCP.exe` and the release signing key in place. Keep the version the same in the root `package.json` and in `apps/agent`, `apps/client-web` and `apps/window`; the script refuses a mismatch. `studioPlugin.min` in the root `package.json` is the oldest editor plugin the release works with, and `ueMcpExtension.ueMcp` in `apps/agent/package.json` the oldest ue-mcp.
+Releases are cut by hand on Windows, with the C++ tools for `studio-window.exe` and `UE-MCP.exe` and the release signing key in place. Keep the version the same in the root `package.json` and in `apps/agent`, `apps/client-web` and `apps/window`; the script refuses a mismatch. Run `npm ci` first: the bundle takes its packages and the Claude runtime's version from `node_modules`, and the script refuses one that does not match `package-lock.json`. `studioPlugin.min` in the root `package.json` is the oldest editor plugin the release works with, and `ueMcpExtension.ueMcp` in `apps/agent/package.json` the oldest ue-mcp.
 
 ```bash
 npm run release -- --publish --notes-file notes.md
