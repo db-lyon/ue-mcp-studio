@@ -27,6 +27,7 @@ import * as path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { DAEMON_API_VERSION, signBundle } from "ue-mcp/daemon";
+import { unlockedPackages } from "./locked-deps.mjs";
 import { renderNotices } from "./notices.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -64,6 +65,8 @@ for (const p of ["apps/agent/package.json", "apps/client-web/package.json", "app
 const ueMcpMin = String(agentPkg.ueMcpExtension?.ueMcp ?? "");
 if (!/^\d+\.\d+\.\d+/.test(ueMcpMin)) throw new Error(`apps/agent/package.json names no ueMcpExtension.ueMcp (${ueMcpMin || "none"})`);
 if (!fs.existsSync(RELEASE_KEY)) throw new Error(`no release signing key at ${RELEASE_KEY}`);
+const unlocked = unlockedPackages(ROOT);
+if (unlocked.length) throw new Error(`node_modules does not match package-lock.json; run npm ci first:\n  ${unlocked.join("\n  ")}`);
 
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
