@@ -5,6 +5,7 @@
  * stands in. Each model names the sign-ins that can run it.
  */
 import { CLAUDE_SIGN_IN_AVAILABLE, DEFAULT_ROUTE_ORDER, KEY_PROVIDER_IDS, PROVIDERS, STUDIO_PLAN_AVAILABLE, endpointIdOf, endpointVendor, routesInOrder, type CustomEndpoint, type KeyProviderId, type ModelCatalog, type ModelOption, type ModelRoute, type RouteOrder, type SignInId, type VendorId } from "@ue-mcp-studio/shared";
+import { claudeName } from "./claude-ids.js";
 import { OPENAI_BASE_URLS } from "./openai-compat.js";
 import { knownWindow, rememberWindow } from "./context-windows.js";
 
@@ -81,6 +82,8 @@ export interface SignInCoverage {
   planModels: readonly string[];
   /** The OpenAI models the signed-in ChatGPT account may use; null when no one is signed in. */
   chatgptModels?: ReadonlyArray<{ id: string; name: string }> | null;
+  /** The models the Claude runtime lists for the signed-in account; null when no one is signed in or it has not said. */
+  claudeModels?: ReadonlyArray<{ id: string; name: string }> | null;
 }
 
 /** The sign-ins that can run a model, in the order they are preferred. */
@@ -175,6 +178,11 @@ export class ModelCatalogSource {
       }
       // A ChatGPT sign-in names the OpenAI models it can run; that list leads.
       if (p === "openai" && coverage.chatgptModels?.length) models = coverage.chatgptModels.map((m) => ({ ...m, name: shortName(m.name) }));
+      // A Claude sign-in runs the models its runtime lists; beside a key's own list, the ones that list leaves out.
+      if (p === "anthropic" && coverage.claudeModels?.length) {
+        const keyed = models ?? [];
+        models = [...keyed, ...coverage.claudeModels.filter((m) => !keyed.some((x) => x.id === m.id))];
+      }
       const live = !!models && models.length > 0;
       const list = live ? models! : DEFAULT_MODELS[p];
       // A plan model the vendor's list does not name still belongs in the picker.
@@ -195,14 +203,15 @@ export class ModelCatalogSource {
   }
 }
 
-/** A model's display name, or its id when it is not one Studio lists. */
 /** A model as Models & accounts names it: its vendor, then its name. */
 export function fullModelName(id: string): string {
   for (const [vendor, list] of Object.entries(DEFAULT_MODELS)) for (const m of list) if (m.id === id) return `${PROVIDERS[vendor as KeyProviderId].name} ${m.name}`;
-  return id;
+  const claude = claudeName(id);
+  return claude ? `${PROVIDERS.anthropic.name} ${claude}` : id;
 }
 
+/** A model's display name, or its id when neither Studio's list nor the id gives one. */
 export function modelName(id: string): string {
   for (const list of Object.values(DEFAULT_MODELS)) for (const m of list) if (m.id === id) return m.name;
-  return id;
+  return claudeName(id) ?? id;
 }

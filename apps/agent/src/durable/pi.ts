@@ -32,6 +32,7 @@ import { openNodeSqliteDatabase } from "@earendil-works/chord/sqlite/node";
 import { createSqliteTelemetry } from "@earendil-works/chord/telemetry-sqlite";
 import { createClaudeCodeProvider } from "studio-pi-claude-code";
 import { TurnRelay } from "studio-pi-claude-code/turn-relay";
+import { byVersion, claudeName, parseClaudeId, sameClaudeModel, type ClaudeId } from "../claude-ids.js";
 import { capCacheBreakpoints, capCacheBreakpointsInJson, MAX_CACHE_BREAKPOINTS } from "./cache-breakpoints.js";
 import type { AgentSpec, AgentStart, DurableInspection, EntryEvent, HistoryMessage, LedgerUsage, HarnessMessage, HarnessRequest, RouteSpec, ToolDef, TraceDetail, TraceFilter, TracePage, TraceSummary, UserContent } from "./protocol.js";
 
@@ -224,22 +225,21 @@ export function backgroundFor(window: number): number {
 }
 
 /**
- * Claude models newer than the pinned pi-ai's catalog, each with the catalog model whose limits and request
- * format it shares. Without an entry pi-ai sends a thinking budget, which these models refuse with a 400, and
- * assumes a 200K window. Remove an entry once the pinned pi-ai lists the model.
+ * The catalog's entry for a Claude model. One newer than the pinned pi-ai's catalog takes the limits and request
+ * format of its family's newest there, under its own id: without an entry pi-ai sends a thinking budget, which
+ * the newer models refuse with a 400, and assumes a 200K window.
  */
-const NEWER_CLAUDE_MODELS: Readonly<Record<string, string>> = {
-  "claude-opus-5-6": "claude-opus-5-5",
-  "claude-sonnet-5-6": "claude-sonnet-5-5",
-};
-
-/** The catalog's entry for a Claude model, or the entry a newer one shares, under the newer one's own id. */
 function claudeCatalogEntry(id: string): Record<string, unknown> | undefined {
-  const all = getBuiltinModels("anthropic") as unknown as Array<Record<string, unknown>>;
+  const all = getBuiltinModels("anthropic") as unknown as Array<Record<string, unknown> & { id: string }>;
   const own = all.find((m) => m.id === id);
   if (own) return own;
-  const like = all.find((m) => m.id === NEWER_CLAUDE_MODELS[id]);
-  return like && { ...like, id, name: id };
+  const v = parseClaudeId(id);
+  if (!v) return undefined;
+  const newest = all
+    .map((m) => ({ m, at: parseClaudeId(m.id) }))
+    .filter((x): x is { m: (typeof all)[number]; at: ClaudeId } => x.at?.family === v.family)
+    .sort((a, b) => byVersion(a.at, b.at))[0];
+  return newest && byVersion(v, newest.at) < 0 ? { ...newest.m, id, name: id } : undefined;
 }
 
 interface SizedModel {
@@ -256,7 +256,7 @@ interface ModelLists {
 /** pi-claude-code's provider, with the window of a model newer than the pinned catalog, which it takes for 200K. */
 export function claudeCodeProvider(): ModelLists {
   const p = createClaudeCodeProvider() as ModelLists;
-  const sized = (models: SizedModel[]) => models.map((m) => (m.id in NEWER_CLAUDE_MODELS ? { ...m, contextWindow: (claudeCatalogEntry(m.id)?.contextWindow as number | undefined) ?? m.contextWindow } : m));
+  const sized = (models: SizedModel[]) => models.map((m) => ({ ...m, contextWindow: (claudeCatalogEntry(m.id)?.contextWindow as number | undefined) ?? m.contextWindow }));
   const { getModels, getAllModels } = p;
   p.getModels = () => sized(getModels());
   if (getAllModels) p.getAllModels = () => sized(getAllModels());
@@ -448,25 +448,25 @@ class RouteModels {
 
   /** The Claude sign-in: Claude Code as a model with no tools of its own, through pi-claude-code. */
   private async claudeRef(spec: RouteSpec): Promise<{ provider: string; modelId: string }> {
-    if (!this.claude) {
-      this.models.setProvider(claudeCodeProvider() as never);
+    const offered = () => sameClaudeModel(spec.model, (this.models as unknown as { getModels(p: string): Array<{ id: string }> }).getModels("claude-code").map((m) => m.id));
+    let id = this.claude ? offered() : null;
+    let failed: string | null = null;
+    // Read on the first turn, and again for a model the last read did not have: a sign-in since then can bring it.
+    if (!id) {
+      if (!this.claude) this.models.setProvider(claudeCodeProvider() as never);
       this.claude = true;
       try {
-        await (this.models as unknown as { refresh(o: unknown): Promise<unknown> }).refresh({ providers: ["claude-code"] });
+        const r = await (this.models as unknown as { refresh(o: unknown): Promise<{ errors?: Map<string, unknown> } | undefined> }).refresh({ providers: ["claude-code"] });
+        const e = r?.errors?.get("claude-code");
+        if (e) throw e;
       } catch (e) {
-        this.host.log(`claude-code model refresh failed: ${e instanceof Error ? e.message : String(e)}`);
+        failed = e instanceof Error ? e.message : String(e);
+        this.host.log(`claude-code model refresh failed: ${failed}`);
       }
+      id = offered();
     }
-    const ids = (this.models as unknown as { getModels(p: string): Array<{ id: string }> }).getModels("claude-code").map((m) => m.id);
-    const bare = (x: string) => x.replace(/\[1m\]$/, "");
-    const base = bare(spec.model);
-    const family = /opus|sonnet|haiku|fable/.exec(base)?.[0];
-    // Studio's name, then Claude Code's own name for the same model, then the newest of its family Claude Code offers.
-    const id = ids.find((x) => x === spec.model)
-      ?? ids.find((x) => bare(x) === base)
-      ?? ids.find((x) => bare(x).startsWith(base) || base.startsWith(bare(x)))
-      ?? (family ? ids.find((x) => x.includes(family)) : undefined)
-      ?? spec.model;
+    // Another model never answers under the name of the one picked.
+    if (!id) throw new Error(failed ? `Claude Code's models could not be read (${failed}). Try again.` : `Claude Code does not offer ${claudeName(spec.model) ?? spec.model}. Pick another model.`);
     return { provider: "claude-code", modelId: id };
   }
 }

@@ -111,6 +111,7 @@ import { ContextSurfaces, contextApiOf } from "./context-surface.js";
 import { fullModelName, modelName } from "./models.js";
 import { TurnHosts } from "./hosted-turn.js";
 import { DurableSetting, durableRouteOf, registerDurableRoutes, routeSpec } from "./durable/routes.js";
+import { ClaudeModels } from "./claude-models.js";
 import { ensureRuntime } from "./runtime.js";
 import { userHome } from "./instructions.js";
 import { replyImages } from "./reply-images.js";
@@ -165,7 +166,13 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
   const accountToken = (): string | null => account.current();
   const fetchUsage = (token: string): Promise<Response> => fetchAccountUsage(settings.gatewayUrl(), token);
 
-  const coverage = (): SignInCoverage => ({ planModels, chatgptModels: chatgpt.signedIn() ? chatgptList?.models ?? null : null });
+  const claudeModels = new ClaudeModels((m) => api.log.warn(m));
+  /** Which Claude account is signed in, for the models read for it; null when none is. */
+  const claudeAccount = (): string | null => {
+    const l = CLAUDE_SIGN_IN_AVAILABLE ? claudeLogin() : null;
+    return l && `${l.method} ${loginAccount(l) ?? ""}`;
+  };
+  const coverage = (): SignInCoverage => ({ planModels, chatgptModels: chatgpt.signedIn() ? chatgptList?.models ?? null : null, claudeModels: claudeModels.list(claudeAccount()) });
   const chatgpt = new ChatGptAuth();
   // The signed-in ChatGPT account's models, read once per sign-in.
   let chatgptList: { email: string | null; models: Array<{ id: string; name: string }> } | null = null;
@@ -249,9 +256,9 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
     if (!CLAUDE_SIGN_IN_AVAILABLE) return;
     claudeCheckedAt = Date.now();
     // A switch to another account on the same method changes the account Settings names, so it counts too.
-    const who = (l: ReturnType<typeof claudeLogin>) => (l ? `${l.method} ${loginAccount(l) ?? ""}` : null);
-    const before = who(claudeLogin());
-    if (who(await refreshClaudeLogin()) !== before) api.events.publish("settings.changed", {});
+    const before = claudeAccount();
+    await refreshClaudeLogin();
+    if (claudeAccount() !== before) api.events.publish("settings.changed", {});
   };
   // Until both are read the routes cannot tell signed in from signed out: turns that start or resume wait for them, up to a limit.
   let signInsRead = false;
@@ -773,7 +780,7 @@ export function registerChat(api: DaemonExtensionApi, agentVersion = "0.0.0", pa
   api.route("GET", "/models", async () => {
     // The login check runs a process; the minute timer keeps it fresh, so the list only waits for a stale one.
     const claude = Date.now() - claudeCheckedAt > 60_000 ? refreshClaude() : Promise.resolve();
-    await Promise.all([refreshChatgptModels(), claude]);
+    await Promise.all([refreshChatgptModels(), claude.then(() => claudeModels.refresh(claudeAccount()))]);
     return { body: await catalog.catalog(signedIn(), coverage(), { endpoints: endpoints.list(), routeOrder: settings.routeOrder() }) };
   });
 
